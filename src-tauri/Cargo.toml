@@ -1,0 +1,29 @@
+[package]
+name = "master-agent-dashboard"
+version = "0.1.0"
+description = "Local-first Master Agent Dashboard"
+authors = ["Lenz Therapeutics"]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+chrono = { version = "0.4", features = ["serde"] }
+base64 = "0.22"
+notify = "6"
+rand = "0.8"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+# `devtools` enables right-click → Inspect in the packaged app so we can read
+# console/network errors (e.g. Outlook COM failures) in production builds.
+tauri = { version = "2", features = ["devtools"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+walkdir = "2"
+urlencoding = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }

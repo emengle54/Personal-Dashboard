@@ -1,0 +1,19 @@
+node_modules
+dist
+dist-ssr
+src-tauri/target
+target
+target-codex-check
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.env
+.DS_Store
+
+# Build / dev scratch and logs
+*.log
+*.tsbuildinfo
+.vite
+.idea
+.vscode/*
+!.vscode/extensions.json
