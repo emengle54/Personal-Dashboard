@@ -18,7 +18,12 @@ if ($LASTEXITCODE -ne 0) { throw "tauri build failed with exit code $LASTEXITCOD
 $builtExe = Join-Path $env:CARGO_TARGET_DIR "release\master-agent-dashboard.exe"
 if (-not (Test-Path $builtExe)) { throw "Built exe not found at $builtExe" }
 
-$appDir = Join-Path $env:LOCALAPPDATA "MasterAgentDashboard"
+# NOTE: %LOCALAPPDATA% is MSIX-virtualized when this build runs from inside the
+# Claude desktop app, so writes there land in Claude's private package cache
+# (…\AppData\Local\Packages\Claude_*\LocalCache\Local\…) instead of the real
+# folder the user's shortcut reads. Install to a profile-root folder, which is
+# NOT a virtualized known-folder, so the exe is reachable everywhere.
+$appDir = Join-Path $env:USERPROFILE "Apps\MasterAgentDashboard"
 New-Item -ItemType Directory -Force -Path $appDir | Out-Null
 
 # A running instance locks the exe; close it before swapping in the new build.

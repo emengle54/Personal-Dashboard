@@ -1,6 +1,7 @@
 import { Archive, Clipboard, ExternalLink, FilePlus2, FolderInput, Inbox, MailCheck, MailOpen, Paperclip, RefreshCw, Search, Send, Sparkles, Tag, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { buildOutlookComposeUrl } from "../../services/email/emailAgentService";
+import { isClaudeReady } from "../../services/ai/claudeStatus";
 import { confirmAction } from "../../app/confirmDialog";
 import type { EmailAgentState, EmailComposeResult, EmailDraft, GraphConnectionStatus, OpenAiConnectionStatus, OutlookMessageActionRequest } from "../../types";
 
@@ -75,13 +76,27 @@ export function EmailWorkspace({
   const selectedMessage = state.inbox.find((message) => message.id === state.selectedMessageId) ?? state.mailboxSearchResults[0];
   const selectedSummary = selectedMessage ? state.summaries.find((summary) => summary.messageId === selectedMessage.id) : undefined;
   const selectedReplyDraft = selectedMessage ? replyDrafts.find((draft) => draft.sourceMessageId === selectedMessage.id) : undefined;
-  const isFallbackSummary = selectedSummary?.source === "local_fallback";
   const isFallbackReply = selectedReplyDraft?.body.includes("[Local fallback draft");
   const canRecord = testDraft?.status === "ready_to_send" || testDraft?.status === "draft_saved";
   const moveFolders = state.folders.filter((folder) => folder.id !== state.selectedFolderId);
   const graphLabel = graphStatus?.label ?? "Graph status has not been checked yet.";
-  const openAiLabel = openAiStatus?.label ?? "Claude email AI status has not been checked yet.";
-  const canUseEmailAi = Boolean(openAiStatus?.configured);
+  const openAiLabel = openAiStatus?.label ?? "Claude API status has not been checked yet.";
+  const canUseClaude = isClaudeReady(openAiStatus);
+  const canUseEmailAi = isDesktopRuntime;
+  const emailAiFallbackCopy = isDesktopRuntime
+    ? " Claude is not ready, so these email buttons will create local fallback summaries and drafts until Settings has a valid Anthropic key."
+    : " Open the installed desktop app to run Claude or local fallback email actions.";
+  const emailAiTitle = canUseClaude
+    ? "Use Claude inside the dashboard"
+    : isDesktopRuntime
+      ? "Claude is not ready; create a local fallback in the dashboard"
+      : "Email AI actions run in the installed desktop app";
+  const selectedSummaryLabel =
+    selectedSummary?.source === "local_fallback"
+      ? "Local Fallback Summary"
+      : selectedSummary?.source === "openai"
+        ? "Legacy OpenAI Summary"
+        : "Claude Summary";
   const selectedAiStatus = selectedMessage && state.selectedMessageId === selectedMessage.id ? state.lastAction : undefined;
   const isAiSummarizing = selectedAiStatus?.startsWith("Generating complete AI summary");
   const isAiDrafting = selectedAiStatus?.startsWith("Generating AI reply");
@@ -91,6 +106,25 @@ export function EmailWorkspace({
       selectedAiStatus?.includes("Unable") ||
       selectedAiStatus?.includes("too low") ||
       selectedAiStatus?.includes("Claude was unavailable")
+  );
+  const composeActionMessage = state.lastAction && (
+    state.lastAction.includes("Outlook") ||
+    state.lastAction.includes("Graph") ||
+    state.lastAction.includes("recipient email") ||
+    state.lastAction.includes("email address") ||
+    state.lastAction.includes("valid email") ||
+    state.lastAction.includes("Confirm the draft") ||
+    state.lastAction.includes("Saved") ||
+    state.lastAction.includes("Sent")
+  )
+    ? state.lastAction
+    : undefined;
+  const isComposeActionError = Boolean(
+    composeActionMessage?.includes("Unable") ||
+      composeActionMessage?.includes("needs an email address") ||
+      composeActionMessage?.includes("Enter a recipient") ||
+      composeActionMessage?.includes("valid email") ||
+      composeActionMessage?.includes("Confirm the draft")
   );
 
   async function copyDraft(draft?: EmailDraft) {
@@ -103,7 +137,7 @@ export function EmailWorkspace({
     const instruction = composePrompt.trim();
     if (!instruction) return;
     setIsComposing(true);
-    setComposeStatus("Asking Claude to write your email...");
+    setComposeStatus(canUseClaude ? "Asking Claude to write your email..." : "Claude is not ready; creating a local fallback draft...");
     try {
       const result = await onComposeDraft(instruction);
       if (result) {
@@ -192,9 +226,9 @@ export function EmailWorkspace({
           {graphStatus.lastError ? ` Last Graph error: ${graphStatus.lastError}` : ""}
         </p>
       )}
-      <p className={openAiStatus?.configured ? "status-message" : "status-message danger"}>
+      <p className={canUseClaude ? "status-message" : "status-message danger"}>
         {openAiLabel}
-        {openAiStatus?.configured ? ` Model: ${openAiStatus.model}.` : " Add an Anthropic API key in Settings before using AI Summary or AI Reply."}
+        {canUseClaude ? ` Model: ${openAiStatus?.model}.` : emailAiFallbackCopy}
       </p>
       {state.lastSyncError && <p className="status-message danger">Outlook sync needs attention: {state.lastSyncError}</p>}
 
@@ -288,7 +322,7 @@ export function EmailWorkspace({
                   className="action-button ai"
                   onClick={() => void onAiSummarize(selectedMessage.id)}
                   disabled={!canUseEmailAi || isAiWorking}
-                  title={canUseEmailAi ? "Summarize this email with Claude inside the dashboard" : openAiLabel}
+                  title={emailAiTitle}
                 >
                   <Sparkles size={16} />
                   {isAiSummarizing ? "Summarizing" : "AI Summary"}
@@ -298,7 +332,7 @@ export function EmailWorkspace({
                   className="action-button ai"
                   onClick={() => void onAiDraftReply(selectedMessage.id)}
                   disabled={!canUseEmailAi || isAiWorking}
-                  title={canUseEmailAi ? "Draft a reply with Claude inside the dashboard" : openAiLabel}
+                  title={emailAiTitle}
                 >
                   <Send size={16} />
                   {isAiDrafting ? "Drafting" : "AI Reply"}
@@ -329,8 +363,8 @@ export function EmailWorkspace({
 
               {selectedSummary && (
                 <div className="message-body-preview ai-result-card">
-                  <strong>{isFallbackSummary ? "Local Fallback Summary" : "Claude Summary"}</strong>
-                  <p>{selectedSummary.summary}</p>
+                  <strong>{selectedSummaryLabel}</strong>
+                  <pre className="plain-email-summary">{selectedSummary.summary}</pre>
                 </div>
               )}
 
@@ -483,7 +517,7 @@ export function EmailWorkspace({
               className="action-button ai"
               onClick={() => void runCompose()}
               disabled={!canUseEmailAi || isComposing || !composePrompt.trim()}
-              title={canUseEmailAi ? "Have Claude write a full email from your prompt" : openAiLabel}
+              title={emailAiTitle}
             >
               <Sparkles size={16} />
               {isComposing ? "Composing" : "AI Compose"}
@@ -541,6 +575,9 @@ export function EmailWorkspace({
           <p className="status-message">
             {canRecord ? "Ready to save as an Outlook draft. Record sent only after the email is actually sent." : "Recipient plus confirmation are required before Outlook draft creation."}
           </p>
+          {composeActionMessage && (
+            <p className={`status-message${isComposeActionError ? " danger" : ""}`}>{composeActionMessage}</p>
+          )}
 
           {replyDrafts.map((draft) => (
             <div className="reply-draft" key={draft.id}>

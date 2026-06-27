@@ -114,6 +114,7 @@ export interface OutlookDraftResult {
   draftId?: string;
   subject: string;
   result: string;
+  webLink?: string;
 }
 
 export interface OutlookMessageDetailsResult {
@@ -169,6 +170,7 @@ export interface GraphAuthStartResult {
 
 export interface OpenAiConnectionStatus {
   configured: boolean;
+  ready: boolean;
   model: string;
   source: "settings" | "environment" | "missing";
   label: string;

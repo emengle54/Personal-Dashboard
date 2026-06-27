@@ -1,4 +1,4 @@
-import { Inbox, RefreshCw } from "lucide-react";
+import { Inbox, RefreshCw, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   buildOperationsSnapshot,
@@ -6,7 +6,7 @@ import {
   type OperationsBucket,
   type OperationsInboxItem
 } from "../../services/operations/operationsService";
-import type { DashboardState, FileRecord, ProductivitySnapshot } from "../../types";
+import type { ClaudeHubResult, DashboardState, FileRecord, ProductivitySnapshot } from "../../types";
 import type { ViewKey } from "../layout/Sidebar";
 import { bucketTabs, OperationItemRow } from "./operationsUi";
 
@@ -16,6 +16,11 @@ interface UnifiedInboxViewProps {
   onNavigate: (view: ViewKey) => void;
   onSelectFile: (file: FileRecord) => void;
   onOpenEmailMessage: (messageId: string) => void;
+  claudeResult?: ClaudeHubResult;
+  claudeStatus?: string;
+  isClaudeRunning?: boolean;
+  canUseClaude?: boolean;
+  onRunClaudeTriage: () => Promise<void>;
   onRefresh: () => Promise<void>;
   onSyncOutlook: () => Promise<void>;
   isOutlookSyncing: boolean;
@@ -28,6 +33,11 @@ export function UnifiedInboxView({
   onNavigate,
   onSelectFile,
   onOpenEmailMessage,
+  claudeResult,
+  claudeStatus,
+  isClaudeRunning,
+  canUseClaude = false,
+  onRunClaudeTriage,
   onRefresh,
   onSyncOutlook,
   isOutlookSyncing,
@@ -67,6 +77,16 @@ export function UnifiedInboxView({
             <RefreshCw size={16} />
             Refresh
           </button>
+          <button
+            className="action-button ghost"
+            type="button"
+            onClick={() => void onRunClaudeTriage()}
+            disabled={!canUseClaude || isClaudeRunning || items.length === 0}
+            title={canUseClaude ? "Ask Claude to triage this unified inbox" : "Add a valid Anthropic API key in Settings"}
+          >
+            <Sparkles size={16} />
+            {isClaudeRunning ? "Triaging" : "Claude Triage"}
+          </button>
           <button className="action-button" type="button" onClick={() => void onSyncOutlook()} disabled={!isDesktopRuntime || isOutlookSyncing}>
             <Inbox size={16} />
             {isOutlookSyncing ? "Syncing" : "Sync Outlook"}
@@ -92,6 +112,12 @@ export function UnifiedInboxView({
           <h2>{activeBucket === "all" ? "All work" : labelForBucket(activeBucket)}</h2>
           <span className="count-pill">{items.length} items</span>
         </div>
+        {(claudeStatus || claudeResult) && (
+          <div className="ops-claude-panel inline">
+            {claudeStatus && <p className={claudeStatus.includes("could not") ? "status-message danger" : "status-message"}>{claudeStatus}</p>}
+            {claudeResult && <pre>{claudeResult.text}</pre>}
+          </div>
+        )}
         <div className="ops-list large">
           {items.map((item) => (
             <OperationItemRow item={item} onActivate={activate} key={item.id} />

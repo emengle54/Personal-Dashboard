@@ -1,6 +1,7 @@
 import { ArchiveRestore, Bot, Database, FilePlus2, FolderPlus, Pause, Shield, ShieldCheck, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { createStandardFilename } from "../../services/naming/namingService";
+import { isClaudeReady } from "../../services/ai/claudeStatus";
 import type { OpenAiConnectionStatus, SafetySettings, StandardFileDraft } from "../../types";
 
 interface SettingsPanelProps {
@@ -10,6 +11,7 @@ interface SettingsPanelProps {
   onIndexFolder: () => Promise<void>;
   onUpdateSafetySettings: (settings: SafetySettings) => Promise<void>;
   onSaveOpenAiSettings: (apiKey: string, model: string) => Promise<void>;
+  onClearOpenAiSettings: () => Promise<void>;
   onProposeStandardFile: (draft: StandardFileDraft) => Promise<void>;
   onExportAuditLog: () => void;
   statusMessage?: string;
@@ -24,6 +26,7 @@ export function SettingsPanel({
   onIndexFolder,
   onUpdateSafetySettings,
   onSaveOpenAiSettings,
+  onClearOpenAiSettings,
   onProposeStandardFile,
   onExportAuditLog,
   statusMessage
@@ -42,6 +45,13 @@ export function SettingsPanel({
   const [openAiApiKey, setOpenAiApiKey] = useState("");
   const [openAiModel, setOpenAiModel] = useState(openAiStatus?.model ?? "claude-sonnet-4-6");
   const proposal = useMemo(() => createStandardFilename(draft), [draft]);
+  const claudeReady = isClaudeReady(openAiStatus);
+  const keyPlaceholder =
+    openAiStatus?.source === "settings"
+      ? "Saved locally; enter a new key to replace"
+      : openAiStatus?.source === "environment"
+        ? "Loaded from environment; paste a key to save locally"
+        : "Paste Anthropic API key";
 
   function updateSafety(partial: Partial<SafetySettings>) {
     void onUpdateSafetySettings({ ...safetySettings, ...partial });
@@ -134,30 +144,34 @@ export function SettingsPanel({
 
         <div className="panel">
           <div className="panel-header">
-            <h2>Claude Email AI</h2>
+            <h2>Claude API</h2>
             <Bot size={18} />
           </div>
           <div className="settings-form">
-            <p className={openAiStatus?.configured ? "status-message" : "status-message danger"}>
-              {openAiStatus?.label ?? "Claude email AI status has not been checked yet."}
+            <p className={claudeReady ? "status-message" : "status-message danger"}>
+              {openAiStatus?.label ?? "Claude API status has not been checked yet."}
             </p>
             <label>
               API key
               <input
                 type="password"
                 value={openAiApiKey}
-                placeholder={openAiStatus?.configured ? "Saved locally; enter a new key to replace" : "Paste Anthropic API key"}
+                placeholder={keyPlaceholder}
                 onChange={(event) => setOpenAiApiKey(event.target.value)}
                 autoComplete="off"
               />
             </label>
             <label>
-              Email AI model
+              Claude model
               <input value={openAiModel} onChange={(event) => setOpenAiModel(event.target.value)} placeholder="claude-sonnet-4-6" />
             </label>
             <button className="action-button" type="button" onClick={() => void onSaveOpenAiSettings(openAiApiKey, openAiModel)}>
               <Bot size={16} />
-              Save Email AI
+              Save Claude API
+            </button>
+            <button className="action-button ghost" type="button" onClick={() => void onClearOpenAiSettings()} disabled={openAiStatus?.source !== "settings"}>
+              <Trash2 size={16} />
+              Clear Claude Key
             </button>
           </div>
         </div>

@@ -26,9 +26,10 @@ const connectedGraph: GraphConnectionStatus = {
 
 const openAiConfigured: OpenAiConnectionStatus = {
   configured: true,
+  ready: true,
   model: "claude-sonnet-4-6",
   source: "settings",
-  label: "Claude email AI is configured."
+  label: "Claude API is ready."
 };
 
 describe("healthService", () => {
@@ -37,7 +38,7 @@ describe("healthService", () => {
       state: buildMockDashboardState(mockFiles),
       productivity,
       graphStatus: { ...connectedGraph, authenticated: false, label: "Connect from desktop." },
-      openAiStatus: { ...openAiConfigured, configured: false, source: "missing", label: "Missing key." },
+      openAiStatus: { ...openAiConfigured, configured: false, ready: false, source: "missing", label: "Missing key." },
       runtimeInfo: {
         appName: "Master Agent Dashboard",
         appVersion: "browser-preview",

@@ -32,7 +32,7 @@ export const launchCatalog: LaunchTarget[] = [
 
   // --- AI systems (open in default browser) ---
   { id: "claude", label: "Claude", kind: "ai", target: "https://claude.ai", category: "AI Systems", icon: "Sparkles", accent: "#D97757" },
-  { id: "chatgpt", label: "ChatGPT", kind: "ai", target: "https://chatgpt.com", promptUrl: "https://chatgpt.com/?q={q}", category: "AI Systems", icon: "Bot", accent: "#10A37F" },
+  { id: "chatgpt", label: "OpenAI ChatGPT", kind: "ai", target: "https://chatgpt.com", promptUrl: "https://chatgpt.com/?q={q}", category: "AI Systems", icon: "Bot", accent: "#10A37F" },
   { id: "copilot", label: "Copilot", kind: "ai", target: "https://copilot.microsoft.com", category: "AI Systems", icon: "BrainCircuit", accent: "#0C70C2" },
   { id: "gemini", label: "Gemini", kind: "ai", target: "https://gemini.google.com", category: "AI Systems", icon: "Stars", accent: "#8E44EC" },
   { id: "perplexity", label: "Perplexity", kind: "ai", target: "https://www.perplexity.ai", promptUrl: "https://www.perplexity.ai/search?q={q}", category: "AI Systems", icon: "Search", accent: "#20808D" },

@@ -1,7 +1,9 @@
 # Creates Desktop and Start Menu shortcuts to the standalone Master Agent Dashboard exe.
 $ErrorActionPreference = "Stop"
 
-$appDir = Join-Path $env:LOCALAPPDATA "MasterAgentDashboard"
+# Profile-root folder (not an MSIX-virtualized known-folder) so the exe is
+# reachable identically from Explorer and from inside the Claude app sandbox.
+$appDir = Join-Path $env:USERPROFILE "Apps\MasterAgentDashboard"
 $exe = Join-Path $appDir "MasterAgentDashboard.exe"
 
 if (-not (Test-Path $exe)) {

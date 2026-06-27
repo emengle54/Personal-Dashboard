@@ -1,4 +1,5 @@
 import type { AppRuntimeInfo, DashboardState, GraphConnectionStatus, OpenAiConnectionStatus, ProductivitySnapshot } from "../../types";
+import { isClaudeReady } from "../ai/claudeStatus";
 
 export type HealthLevel = "pass" | "warn" | "fail";
 
@@ -90,6 +91,7 @@ function buildChecks({
   const hasSendScope = graphScopes.includes("Mail.Send");
   const hasWriteScope = graphScopes.includes("Mail.ReadWrite");
   const reviewBacklog = state.counts.renameReviewFiles + state.counts.versionReviewFiles + state.counts.oldFileReviewFiles;
+  const claudeReady = isClaudeReady(openAiStatus);
 
   return [
     {
@@ -132,9 +134,9 @@ function buildChecks({
       group: "email"
     },
     {
-      label: "Claude Email AI",
+      label: "Claude API",
       detail: openAiStatus?.label ?? "Claude status has not loaded.",
-      level: openAiStatus?.configured ? "pass" : "warn",
+      level: claudeReady ? "pass" : "warn",
       group: "email"
     },
     {
@@ -182,7 +184,8 @@ function buildChecks({
 function buildCapabilities({ state, productivity, graphStatus, openAiStatus, isDesktopRuntime }: BuildHealthDiagnosticsInput): HealthCapability[] {
   const nativeLaunch = isDesktopRuntime ? "Native apps + URLs" : "URLs only";
   const graphValue = graphStatus?.authenticated ? "Connected" : "Needs sign-in";
-  const emailAiValue = openAiStatus?.configured ? openAiStatus.model : "Not configured";
+  const claudeReady = isClaudeReady(openAiStatus);
+  const claudeApiValue = claudeReady ? openAiStatus?.model ?? "Ready" : "Not ready";
   const safetyValue = state.safetySettings.requireConfirmationForAllMutations && state.safetySettings.deleteDisabled ? "Guarded" : "Review policy";
 
   return [
@@ -199,10 +202,10 @@ function buildCapabilities({ state, productivity, graphStatus, openAiStatus, isD
       level: graphStatus?.authenticated ? "pass" : "fail"
     },
     {
-      label: "Email AI",
-      value: emailAiValue,
+      label: "Claude API",
+      value: claudeApiValue,
       detail: openAiStatus?.source === "environment" ? "Loaded from environment" : openAiStatus?.source === "settings" ? "Saved in dashboard settings" : "Add a key in Settings",
-      level: openAiStatus?.configured ? "pass" : "warn"
+      level: claudeReady ? "pass" : "warn"
     },
     {
       label: "Launcher",
@@ -271,9 +274,9 @@ function buildNextActions(input: BuildHealthDiagnosticsInput, checks: HealthChec
     });
   }
 
-  if (!openAiStatus?.configured) {
+  if (!isClaudeReady(openAiStatus)) {
     actions.push({
-      label: "Configure Claude Email AI",
+      label: "Configure Claude API",
       detail: openAiStatus?.label ?? "Claude status has not loaded.",
       level: "warn",
       action: "settings"

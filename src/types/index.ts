@@ -1,4 +1,5 @@
 export * from "./activity";
+export * from "./ai";
 export * from "./agents";
 export * from "./dashboard";
 export * from "./email";

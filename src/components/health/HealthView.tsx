@@ -1,5 +1,6 @@
 import { Activity, AlertTriangle, CheckCircle2, Database, FolderSync, MailCheck, RefreshCw, Settings, XCircle } from "lucide-react";
 import { buildHealthDiagnostics, type HealthActionKind, type HealthLevel } from "../../services/health/healthService";
+import { isClaudeReady } from "../../services/ai/claudeStatus";
 import type { AppRuntimeInfo, DashboardState, GraphConnectionStatus, OpenAiConnectionStatus, ProductivitySnapshot } from "../../types";
 
 interface HealthViewProps {
@@ -40,6 +41,7 @@ export function HealthView({
     isDesktopRuntime,
     isAutoSyncEnabled
   });
+  const claudeReady = isClaudeReady(openAiStatus);
 
   return (
     <div className="view-stack health-view">
@@ -147,7 +149,7 @@ export function HealthView({
             <Database size={18} />
           </div>
           <div className="health-detail-list">
-            <Detail label="Claude Email AI" value={openAiStatus?.label ?? "Not checked"} danger={!openAiStatus?.configured} />
+            <Detail label="Claude API" value={openAiStatus?.label ?? "Not checked"} danger={!claudeReady} />
             <Detail label="Indexed files" value={String(state.counts.totalFiles)} />
             <Detail label="Watched folders" value={String(state.watchedFolders.length)} />
             <Detail label="Open tasks" value={String(productivity.openTaskCount)} />

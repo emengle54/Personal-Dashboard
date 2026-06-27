@@ -1,17 +1,34 @@
-import { ArchiveRestore, BrainCircuit, CheckCircle2, ExternalLink, FileText, FolderOpen, History, PenLine, ShieldAlert, Tags } from "lucide-react";
+import { ArchiveRestore, BrainCircuit, CheckCircle2, ExternalLink, FileText, FolderOpen, PenLine, ShieldAlert, Sparkles, Tags } from "lucide-react";
 import type { ReactNode } from "react";
-import type { FilePreview, FileRecord } from "../../types";
+import type { ClaudeHubMode, ClaudeHubResult, FilePreview, FileRecord } from "../../types";
 
 interface PreviewPanelProps {
   file?: FileRecord;
   preview?: FilePreview;
+  claudeResult?: ClaudeHubResult;
+  claudeStatus?: string;
+  runningClaudeMode?: ClaudeHubMode;
+  canUseClaude?: boolean;
+  onAskClaude: (file: FileRecord, mode: ClaudeHubMode) => Promise<void>;
   onProposeRename: (file: FileRecord) => Promise<void>;
   onProposeArchive: (file: FileRecord) => Promise<void>;
   onOpenFile: (file: FileRecord) => Promise<void>;
   onRevealFile: (file: FileRecord) => Promise<void>;
 }
 
-export function PreviewPanel({ file, preview, onProposeRename, onProposeArchive, onOpenFile, onRevealFile }: PreviewPanelProps) {
+export function PreviewPanel({
+  file,
+  preview,
+  claudeResult,
+  claudeStatus,
+  runningClaudeMode,
+  canUseClaude = false,
+  onAskClaude,
+  onProposeRename,
+  onProposeArchive,
+  onOpenFile,
+  onRevealFile
+}: PreviewPanelProps) {
   if (!file) {
     return (
       <aside className="preview-panel empty-preview-panel">
@@ -47,9 +64,15 @@ export function PreviewPanel({ file, preview, onProposeRename, onProposeArchive,
           <PenLine size={16} />
           Rename
         </button>
-        <button className="action-button ghost" type="button" disabled>
-          <History size={16} />
-          History
+        <button
+          className="action-button ghost"
+          type="button"
+          onClick={() => void onAskClaude(file, "summarize")}
+          disabled={!canUseClaude || Boolean(runningClaudeMode)}
+          title={canUseClaude ? "Ask Claude to summarize this file" : "Add a valid Anthropic API key in Settings"}
+        >
+          <Sparkles size={16} />
+          {runningClaudeMode === "summarize" ? "Reading" : "Claude"}
         </button>
         <button className="action-button ghost" type="button" onClick={() => void onProposeArchive(file)}>
           <ArchiveRestore size={16} />
@@ -68,6 +91,41 @@ export function PreviewPanel({ file, preview, onProposeRename, onProposeArchive,
       <div className="suggestion-box">
         <span>Suggested rename</span>
         <strong>{file.suggestedRename ?? "No rename suggested"}</strong>
+      </div>
+
+      <div className="preview-claude-box">
+        <div className="panel-header compact-header">
+          <h3>
+            <Sparkles size={15} />
+            Claude file assistant
+          </h3>
+        </div>
+        <div className="preview-claude-actions">
+          <button
+            className="action-button"
+            type="button"
+            onClick={() => void onAskClaude(file, "summarize")}
+            disabled={!canUseClaude || Boolean(runningClaudeMode)}
+            title={canUseClaude ? "Ask Claude to summarize this file" : "Add a valid Anthropic API key in Settings"}
+          >
+            <Sparkles size={16} />
+            {runningClaudeMode === "summarize" ? "Summarizing" : "Summarize"}
+          </button>
+          <button
+            className="action-button ghost"
+            type="button"
+            onClick={() => void onAskClaude(file, "risk")}
+            disabled={!canUseClaude || Boolean(runningClaudeMode)}
+            title={canUseClaude ? "Ask Claude to check this file for risks" : "Add a valid Anthropic API key in Settings"}
+          >
+            <ShieldAlert size={16} />
+            {runningClaudeMode === "risk" ? "Checking" : "Risk Check"}
+          </button>
+        </div>
+        {claudeStatus && <p className={claudeStatus.includes("could not") || claudeStatus.includes("not configured") ? "status-message danger" : "status-message"}>{claudeStatus}</p>}
+        {claudeResult && (
+          <pre className="preview-claude-result">{claudeResult.text}</pre>
+        )}
       </div>
 
       <div className="tag-strip">

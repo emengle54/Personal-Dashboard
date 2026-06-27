@@ -218,6 +218,87 @@
 }
 
 /* --- AI hub --- */
+.ai-hub-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.claude-console {
+  display: grid;
+  gap: 12px;
+}
+
+.claude-console-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.claude-console-header div {
+  display: grid;
+  gap: 4px;
+}
+
+.claude-console-header h2 {
+  margin: 0;
+}
+
+.claude-console-header span {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.claude-action-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.claude-action-btn {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 8px;
+  align-items: center;
+  min-height: 76px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+}
+
+.claude-action-btn:hover:not(:disabled) {
+  border-color: #d49a7a;
+  background: #fff7f2;
+}
+
+.claude-action-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.claude-action-btn svg {
+  color: #b85f3c;
+}
+
+.claude-action-btn strong,
+.claude-action-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claude-action-btn span {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .prompt-templates {
   display: flex;
   flex-wrap: wrap;
@@ -263,6 +344,52 @@
   border: 1px solid rgba(47, 125, 87, 0.3);
   color: var(--green-dark);
   font-size: 13px;
+}
+
+.composer-status.danger {
+  color: #8a372e;
+  border-color: #efbbb4;
+  background: #fff0ed;
+}
+
+.claude-result-panel {
+  display: grid;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.claude-result-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.claude-result-header strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claude-result-header span {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.claude-result-panel pre {
+  max-height: 360px;
+  overflow: auto;
+  margin: 0;
+  white-space: pre-wrap;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.55;
 }
 
 /* Outlook-like read pane */

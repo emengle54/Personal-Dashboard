@@ -1,7 +1,7 @@
 import { ArrowRight, CheckCircle2, HeartPulse, Inbox, RefreshCw, Rocket, ShieldCheck, Sparkles, TimerReset } from "lucide-react";
 import { useMemo } from "react";
 import { buildOperationsSnapshot, type OperationsInboxItem } from "../../services/operations/operationsService";
-import type { DashboardState, FileRecord, ProductivitySnapshot } from "../../types";
+import type { ClaudeHubResult, DashboardState, FileRecord, ProductivitySnapshot } from "../../types";
 import type { ViewKey } from "../layout/Sidebar";
 import { BucketPill, OperationItemRow, PriorityPill } from "./operationsUi";
 
@@ -13,6 +13,11 @@ interface TodayCommandCenterProps {
   onNavigate: (view: ViewKey) => void;
   onSelectFile: (file: FileRecord) => void;
   onOpenEmailMessage: (messageId: string) => void;
+  claudeResult?: ClaudeHubResult;
+  claudeStatus?: string;
+  isClaudeRunning?: boolean;
+  canUseClaude?: boolean;
+  onRunClaudeBrief: () => Promise<void>;
   onRefresh: () => Promise<void>;
   onSyncOutlook: () => Promise<void>;
 }
@@ -25,6 +30,11 @@ export function TodayCommandCenter({
   onNavigate,
   onSelectFile,
   onOpenEmailMessage,
+  claudeResult,
+  claudeStatus,
+  isClaudeRunning,
+  canUseClaude = false,
+  onRunClaudeBrief,
   onRefresh,
   onSyncOutlook
 }: TodayCommandCenterProps) {
@@ -62,6 +72,16 @@ export function TodayCommandCenter({
             <RefreshCw size={16} />
             Refresh
           </button>
+          <button
+            className="action-button ghost"
+            type="button"
+            onClick={() => void onRunClaudeBrief()}
+            disabled={!canUseClaude || isClaudeRunning}
+            title={canUseClaude ? "Ask Claude for a daily operating brief" : "Add a valid Anthropic API key in Settings"}
+          >
+            <Sparkles size={16} />
+            {isClaudeRunning ? "Reading" : "Claude Brief"}
+          </button>
           <button className="action-button" type="button" onClick={() => void onSyncOutlook()} disabled={!isDesktopRuntime || isOutlookSyncing}>
             <Inbox size={16} />
             {isOutlookSyncing ? "Syncing" : "Sync Outlook"}
@@ -96,6 +116,12 @@ export function TodayCommandCenter({
               </div>
             ))}
           </div>
+          {(claudeStatus || claudeResult) && (
+            <div className="ops-claude-panel">
+              {claudeStatus && <p className={claudeStatus.includes("could not") ? "status-message danger" : "status-message"}>{claudeStatus}</p>}
+              {claudeResult && <pre>{claudeResult.text}</pre>}
+            </div>
+          )}
         </div>
       </section>
 

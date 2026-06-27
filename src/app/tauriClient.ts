@@ -7,6 +7,8 @@ import { createStandardFilename } from "../services/naming/namingService";
 import type {
   ConfirmationRequest,
   AppRuntimeInfo,
+  ClaudeHubMode,
+  ClaudeHubResult,
   DashboardState,
   EmailDraft,
   EmailAiAction,
@@ -302,9 +304,10 @@ export async function getOpenAiConnectionStatus(): Promise<OpenAiConnectionStatu
   }
   return {
     configured: false,
+    ready: false,
     model: "claude-sonnet-4-6",
     source: "missing",
-    label: "Claude email AI is available only in the desktop app."
+    label: "Claude API is available only in the desktop app."
   };
 }
 
@@ -312,7 +315,14 @@ export async function saveOpenAiApiKey(apiKey: string, model?: string): Promise<
   if (isRunningInTauri()) {
     return invoke<OpenAiConnectionStatus>("save_openai_api_key", { apiKey, model });
   }
-  throw new Error("Claude email AI settings are available only in the desktop app.");
+  throw new Error("Claude API settings are available only in the desktop app.");
+}
+
+export async function clearOpenAiApiKey(): Promise<OpenAiConnectionStatus> {
+  if (isRunningInTauri()) {
+    return invoke<OpenAiConnectionStatus>("clear_openai_api_key");
+  }
+  throw new Error("Claude API settings are available only in the desktop app.");
 }
 
 export async function generateEmailAi(
@@ -323,7 +333,7 @@ export async function generateEmailAi(
   if (isRunningInTauri()) {
     return invoke<EmailAiResult>("generate_email_ai", { action, message, profile });
   }
-  throw new Error("Claude email AI is available only in the desktop app.");
+  throw new Error("Claude API email actions are available only in the desktop app.");
 }
 
 export async function composeEmailAi(
@@ -334,6 +344,17 @@ export async function composeEmailAi(
     return invoke<EmailComposeResult>("compose_email_ai", { instruction, profile });
   }
   throw new Error("Claude email compose is available only in the desktop app.");
+}
+
+export async function generateClaudeHub(
+  prompt: string,
+  mode: ClaudeHubMode,
+  context?: string
+): Promise<ClaudeHubResult> {
+  if (isRunningInTauri()) {
+    return invoke<ClaudeHubResult>("generate_claude_hub", { prompt, mode, context: context ?? null });
+  }
+  throw new Error("Claude AI Hub actions are available only in the desktop app.");
 }
 
 export async function createOutlookDraft(draft: EmailDraft): Promise<OutlookDraftResult> {

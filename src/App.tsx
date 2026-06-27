@@ -21,9 +21,11 @@ import {
   getGraphConnectionStatus,
   getOpenAiConnectionStatus,
   initializeDashboard,
+  clearOpenAiApiKey,
   composeEmailAi,
   createOutlookDraft,
   fetchOutlookMessageDetails,
+  generateClaudeHub,
   generateEmailAi,
   isRunningInTauri,
   openIndexedFile,
@@ -80,9 +82,13 @@ import {
 } from "./app/commandCenterClient";
 import { findLaunchTarget, buildSearchUrl, normalizeUrl } from "./services/launcher/launchCatalog";
 import { universalSearch } from "./services/search/universalSearch";
+import { buildOperationsSnapshot } from "./services/operations/operationsService";
+import { claudeUnavailableLabel, isClaudeReady } from "./services/ai/claudeStatus";
 import type {
   ConfirmationRequest,
   AppRuntimeInfo,
+  ClaudeHubMode,
+  ClaudeHubResult,
   DashboardState,
   EmailAiResult,
   FilePreview,
@@ -115,6 +121,15 @@ export function App() {
   const [activeView, setActiveView] = useState<ViewKey>("home");
   const [selectedFile, setSelectedFile] = useState<FileRecord | undefined>();
   const [selectedPreview, setSelectedPreview] = useState<FilePreview | undefined>();
+  const [fileClaudeResult, setFileClaudeResult] = useState<ClaudeHubResult | undefined>();
+  const [fileClaudeStatus, setFileClaudeStatus] = useState<string | undefined>();
+  const [fileClaudeMode, setFileClaudeMode] = useState<ClaudeHubMode | undefined>();
+  const [dailyClaudeResult, setDailyClaudeResult] = useState<ClaudeHubResult | undefined>();
+  const [dailyClaudeStatus, setDailyClaudeStatus] = useState<string | undefined>();
+  const [dailyClaudeRunning, setDailyClaudeRunning] = useState(false);
+  const [triageClaudeResult, setTriageClaudeResult] = useState<ClaudeHubResult | undefined>();
+  const [triageClaudeStatus, setTriageClaudeStatus] = useState<string | undefined>();
+  const [triageClaudeRunning, setTriageClaudeRunning] = useState(false);
   const [searchResult, setSearchResult] = useState<SearchResult | undefined>();
   const [universalSearchResult, setUniversalSearchResult] = useState<UniversalSearchResult | undefined>();
   const [masterResponse, setMasterResponse] = useState<MasterAgentResponse | undefined>();
@@ -165,9 +180,10 @@ export function App() {
     } catch (error) {
       setOpenAiStatus({
         configured: false,
+        ready: false,
         model: "claude-sonnet-4-6",
         source: "missing",
-        label: describeError(error, "Claude email AI status could not be loaded.")
+        label: describeError(error, "Claude API status could not be loaded.")
       });
     }
   }, []);
@@ -244,8 +260,14 @@ export function App() {
   useEffect(() => {
     if (!selectedFile) {
       setSelectedPreview(undefined);
+      setFileClaudeResult(undefined);
+      setFileClaudeStatus(undefined);
+      setFileClaudeMode(undefined);
       return;
     }
+    setFileClaudeResult(undefined);
+    setFileClaudeStatus(undefined);
+    setFileClaudeMode(undefined);
     let mounted = true;
     void previewFile(selectedFile.id).then((preview) => {
       if (mounted) setSelectedPreview(preview);
@@ -504,6 +526,36 @@ export function App() {
     switch (parsed.intent) {
       case "ai_handoff": {
         const system = String(entities.system ?? "claude");
+        if (system === "claude") {
+          if (!isClaudeReady(openAiStatus)) {
+            setMasterResponse({
+              message: claudeUnavailableLabel(openAiStatus),
+              routedAgentId: "claude-agent"
+            });
+            setActiveView("aihub");
+            return true;
+          }
+          try {
+            const result = await generateClaudeHub(
+              command,
+              "answer",
+              selectedFile ? buildFileClaudeContext(selectedFile, selectedPreview) : undefined
+            );
+            setMasterResponse({
+              message: compactResponse(`Claude: ${result.text}`, 900),
+              routedAgentId: "claude-agent"
+            });
+            setActiveView("aihub");
+            return true;
+          } catch (error) {
+            setMasterResponse({
+              message: describeError(error, "Claude could not answer from the command bar."),
+              routedAgentId: "claude-agent"
+            });
+            setActiveView("aihub");
+            return true;
+          }
+        }
         const target = findLaunchTarget(system);
         if (target) {
           await handleLaunchTarget(target);
@@ -649,6 +701,65 @@ export function App() {
     }
   }
 
+  async function handleAskClaudeAboutFile(file: FileRecord, mode: ClaudeHubMode) {
+    if (!isClaudeReady(openAiStatus)) {
+      setFileClaudeStatus(claudeUnavailableLabel(openAiStatus));
+      return;
+    }
+    const context = buildFileClaudeContext(file, selectedPreview);
+    const prompt =
+      mode === "risk"
+        ? "Review this dashboard file for risk, stale naming, ownership, classification gaps, and practical next action."
+        : "Summarize this dashboard file in plain language and explain what Ethan should do next.";
+    setFileClaudeMode(mode);
+    setFileClaudeStatus("Claude is reviewing the selected file...");
+    setFileClaudeResult(undefined);
+    try {
+      const result = await generateClaudeHub(prompt, mode, context);
+      setFileClaudeResult(result);
+      setFileClaudeStatus(`Claude reviewed ${file.currentName} using ${result.model}.`);
+      setMasterResponse({
+        message: `Claude reviewed ${file.currentName}.`,
+        routedAgentId: "claude-agent"
+      });
+    } catch (error) {
+      setFileClaudeStatus(describeError(error, "Claude could not review this file."));
+    } finally {
+      setFileClaudeMode(undefined);
+    }
+  }
+
+  async function handleRunOperationsClaudeBrief(kind: "daily" | "triage") {
+    const setResult = kind === "triage" ? setTriageClaudeResult : setDailyClaudeResult;
+    const setStatus = kind === "triage" ? setTriageClaudeStatus : setDailyClaudeStatus;
+    const setRunning = kind === "triage" ? setTriageClaudeRunning : setDailyClaudeRunning;
+    if (!isClaudeReady(openAiStatus)) {
+      setStatus(claudeUnavailableLabel(openAiStatus));
+      return;
+    }
+    const context = buildOperationsClaudeContext(state, productivity);
+    const prompt =
+      kind === "triage"
+        ? "Triage this unified dashboard inbox. Tell Ethan what needs attention first, what can wait, and the next three actions."
+        : "Create a plain-language daily operating brief for Ethan from this dashboard snapshot. Focus on the first move, risks, quick wins, and what to ignore.";
+    setRunning(true);
+    setStatus("Claude is reading the dashboard snapshot...");
+    setResult(undefined);
+    try {
+      const result = await generateClaudeHub(prompt, kind === "triage" ? "plan" : "summarize", context);
+      setResult(result);
+      setStatus(`Claude created a ${kind === "triage" ? "triage plan" : "daily brief"} using ${result.model}.`);
+      setMasterResponse({
+        message: kind === "triage" ? "Claude triaged the unified inbox." : "Claude created a daily operating brief.",
+        routedAgentId: "claude-agent"
+      });
+    } catch (error) {
+      setStatus(describeError(error, "Claude could not read the dashboard snapshot."));
+    } finally {
+      setRunning(false);
+    }
+  }
+
   async function handleUpdateSafetySettings(settings: SafetySettings) {
     const nextState = await updateSafetySettings(settings);
     setState(nextState);
@@ -656,12 +767,27 @@ export function App() {
 
   async function handleSaveOpenAiSettings(apiKey: string, model: string) {
     try {
-      setSettingsMessage("Saving Claude email AI settings...");
+      setSettingsMessage("Saving Claude API settings...");
       const status = await saveOpenAiApiKey(apiKey, model);
       setOpenAiStatus(status);
-      setSettingsMessage(status.configured ? `Claude email AI ready using ${status.model}.` : status.label);
+      setSettingsMessage(status.ready ? `Claude API ready using ${status.model}.` : status.label);
     } catch (error) {
-      setSettingsMessage(describeError(error, "Unable to save Claude email AI settings."));
+      setSettingsMessage(describeError(error, "Unable to save Claude API settings."));
+    }
+  }
+
+  async function handleClearOpenAiSettings() {
+    try {
+      setSettingsMessage("Clearing saved Claude API key...");
+      const status = await clearOpenAiApiKey();
+      setOpenAiStatus(status);
+      setSettingsMessage(
+        status.source === "environment"
+          ? `Saved Claude API key cleared. Claude is now using the environment key with ${status.model}.`
+          : "Saved Claude API key cleared. Add a new Anthropic key when you are ready."
+      );
+    } catch (error) {
+      setSettingsMessage(describeError(error, "Unable to clear Claude API key."));
     }
   }
 
@@ -877,17 +1003,30 @@ export function App() {
   }
 
   async function handleCreateOutlookDraft(draft: EmailDraft) {
-    if (!draft.to.trim() || !draft.confirmedByUser) {
+    const recipientError = validateOutlookRecipients(draft);
+    if (recipientError || !draft.confirmedByUser) {
       setState((current) => ({
         ...current,
         emailAgent: {
           ...current.emailAgent,
-          lastAction: "Recipient and confirmation are required before creating an Outlook draft."
+          lastAction: recipientError ?? "Confirm the draft before creating it in Outlook."
         }
       }));
       return;
     }
-    const result = await createOutlookDraft(draft);
+    let result;
+    try {
+      result = await createOutlookDraft(draft);
+    } catch (error) {
+      setState((current) => ({
+        ...current,
+        emailAgent: {
+          ...current.emailAgent,
+          lastAction: describeError(error, "Unable to save the Outlook draft.")
+        }
+      }));
+      return;
+    }
     setState((current) => {
       const emailAgent = markDraftSaved(current.emailAgent, draft.id, result.result);
       return {
@@ -912,17 +1051,30 @@ export function App() {
   }
 
   async function handleSendOutlookDraft(draft: EmailDraft) {
-    if (!draft.to.trim() || !draft.confirmedByUser) {
+    const recipientError = validateOutlookRecipients(draft);
+    if (recipientError || !draft.confirmedByUser) {
       setState((current) => ({
         ...current,
         emailAgent: {
           ...current.emailAgent,
-          lastAction: "Recipient and confirmation are required before sending through Outlook."
+          lastAction: recipientError ?? "Confirm the draft before sending through Outlook."
         }
       }));
       return;
     }
-    const result = await sendOutlookDraft(draft);
+    let result;
+    try {
+      result = await sendOutlookDraft(draft);
+    } catch (error) {
+      setState((current) => ({
+        ...current,
+        emailAgent: {
+          ...current.emailAgent,
+          lastAction: describeError(error, "Unable to send through Outlook.")
+        }
+      }));
+      return;
+    }
     setState((current) => {
       const emailAgent = markDraftSent(current.emailAgent, draft.id, result.result);
       return {
@@ -1094,6 +1246,28 @@ export function App() {
     return subject.toLowerCase().startsWith("re:") ? subject : `Re: ${subject}`;
   }
 
+  function validateOutlookRecipients(draft: EmailDraft): string | undefined {
+    const recipients = draft.to
+      .split(/[;,]/)
+      .map((value) => value.trim())
+      .filter(Boolean);
+    if (recipients.length === 0) {
+      return "Enter a recipient email address before using Outlook Save Draft or Send Now.";
+    }
+    const invalid = recipients.find((recipient) => !isOutlookEmailRecipient(recipient));
+    if (invalid) {
+      return `Outlook needs an email address, not just a name. Replace "${invalid}" with a valid email address before saving or sending.`;
+    }
+    return undefined;
+  }
+
+  function isOutlookEmailRecipient(value: string): boolean {
+    const address = value.includes("<") && value.includes(">")
+      ? value.slice(value.indexOf("<") + 1, value.indexOf(">")).trim()
+      : value.trim();
+    return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(address);
+  }
+
   async function handleRunOutlookMessageAction(request: OutlookMessageActionRequest) {
     let result;
     try {
@@ -1249,6 +1423,11 @@ export function App() {
                   setActiveView("email");
                   void handleSelectOutlookMessage(messageId);
                 }}
+                claudeResult={dailyClaudeResult}
+                claudeStatus={dailyClaudeStatus}
+                isClaudeRunning={dailyClaudeRunning}
+                canUseClaude={isClaudeReady(openAiStatus)}
+                onRunClaudeBrief={() => handleRunOperationsClaudeBrief("daily")}
                 onRefresh={refresh}
                 onSyncOutlook={handleSyncOutlookConnector}
               />
@@ -1263,6 +1442,11 @@ export function App() {
                   setActiveView("email");
                   void handleSelectOutlookMessage(messageId);
                 }}
+                claudeResult={triageClaudeResult}
+                claudeStatus={triageClaudeStatus}
+                isClaudeRunning={triageClaudeRunning}
+                canUseClaude={isClaudeReady(openAiStatus)}
+                onRunClaudeTriage={() => handleRunOperationsClaudeBrief("triage")}
                 onRefresh={refresh}
                 onSyncOutlook={handleSyncOutlookConnector}
                 isOutlookSyncing={outlookSyncing}
@@ -1288,7 +1472,14 @@ export function App() {
                 onWebSearch={handleWebSearch}
               />
             )}
-            {activeView === "aihub" && <AiHubView selectedFile={selectedFile} onLaunch={handleLaunchTarget} onOpenUrl={handleOpenUrl} />}
+            {activeView === "aihub" && (
+              <AiHubView
+                selectedFile={selectedFile}
+                openAiStatus={openAiStatus}
+                onLaunch={handleLaunchTarget}
+                onOpenUrl={handleOpenUrl}
+              />
+            )}
             {activeView === "workspace" && (
               <WorkspaceView
                 snapshot={productivity}
@@ -1375,6 +1566,7 @@ export function App() {
                 onUpdateSafetySettings={handleUpdateSafetySettings}
                 openAiStatus={openAiStatus}
                 onSaveOpenAiSettings={handleSaveOpenAiSettings}
+                onClearOpenAiSettings={handleClearOpenAiSettings}
                 onProposeStandardFile={handleProposeStandardFile}
                 onExportAuditLog={handleExportAuditLog}
                 statusMessage={settingsMessage}
@@ -1384,6 +1576,11 @@ export function App() {
           <PreviewPanel
             file={selectedFile}
             preview={selectedPreview}
+            claudeResult={fileClaudeResult}
+            claudeStatus={fileClaudeStatus}
+            runningClaudeMode={fileClaudeMode}
+            canUseClaude={isClaudeReady(openAiStatus)}
+            onAskClaude={handleAskClaudeAboutFile}
             onProposeRename={handleProposeRename}
             onProposeArchive={handleProposeArchive}
             onOpenFile={handleOpenIndexedFile}
@@ -1439,6 +1636,70 @@ function confirmationResultMessage(state: DashboardState, actionLogId: number, c
   return entry?.result ?? "File action completed.";
 }
 
+function buildFileClaudeContext(file: FileRecord, preview?: FilePreview): string {
+  const tags = file.tags.map((tag) => `${tag.tag} (${tag.tagType})`).join(", ") || "None";
+  const departmentSuggestions = file.departmentSuggestions
+    .map((suggestion) => `${suggestion.departmentCode} ${Math.round(suggestion.confidence * 100)}%`)
+    .join(", ") || "None";
+  return [
+    `File name: ${file.currentName}`,
+    `Current path: ${file.currentPath}`,
+    `Original name: ${file.originalName}`,
+    `Type: ${file.fileType} ${file.extension}`,
+    `Status: ${file.status}`,
+    `Detected department: ${file.detectedDepartment ?? "Unclassified"}`,
+    `Department confidence: ${file.departmentConfidence != null ? `${Math.round(file.departmentConfidence * 100)}%` : "Unknown"}`,
+    `Tags: ${tags}`,
+    `Department suggestions: ${departmentSuggestions}`,
+    `Suggested rename: ${file.suggestedRename ?? "None"}`,
+    `Suggested next version: ${file.suggestedNextVersion ?? "None"}`,
+    `Needs rename review: ${file.needsRenameReview ? "Yes" : "No"}`,
+    `Needs version review: ${file.needsVersionReview ? "Yes" : "No"}`,
+    `Cross-functional: ${file.isCrossFunctional ? "Yes" : "No"}`,
+    `AI tagged: ${file.isAiTagged ? "Yes" : "No"}`,
+    `Preview status: ${preview?.extractionStatus ?? "Not loaded"}`,
+    preview?.extractionError ? `Preview error: ${preview.extractionError}` : undefined,
+    preview?.previewText ? `Preview text:\n${preview.previewText.slice(0, 6000)}` : "Preview text: Not available"
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function buildOperationsClaudeContext(state: DashboardState, productivity: ProductivitySnapshot): string {
+  const snapshot = buildOperationsSnapshot({ state, productivity });
+  const topItems = snapshot.inboxItems.slice(0, 12).map((item, index) =>
+    [
+      `${index + 1}. ${item.title}`,
+      `Source: ${item.source}`,
+      `Bucket: ${item.bucket}`,
+      `Priority: ${item.priority}`,
+      `Detail: ${item.detail}`,
+      `Meta: ${item.meta}`
+    ].join(" | ")
+  );
+  const metrics = snapshot.todayMetrics.map((metric) => `${metric.label}: ${metric.value} - ${metric.detail}`);
+  const brief = snapshot.dailyBrief.map((line) => `${line.label}: ${line.detail}`);
+  const projects = snapshot.projectSignals.slice(0, 8).map((project) => `${project.name}: ${project.files} files, ${project.reviewItems} review items`);
+  const tasks = productivity.tasks
+    .filter((task) => task.status !== "done")
+    .slice(0, 8)
+    .map((task) => `${task.title}${task.dueDate ? ` due ${task.dueDate}` : ""} (${task.status})`);
+
+  return [
+    `Generated at: ${snapshot.generatedAt}`,
+    `Primary focus: ${snapshot.primaryFocus ? `${snapshot.primaryFocus.title} - ${snapshot.primaryFocus.detail}` : "None"}`,
+    `Review backlog: ${snapshot.reviewTotal}`,
+    `Mailbox: ${state.emailAgent.inbox.length} cached messages, connector ${state.emailAgent.connectorStatus}`,
+    `Files: ${state.counts.totalFiles} indexed, ${state.counts.renameReviewFiles} rename reviews, ${state.counts.versionReviewFiles} version reviews, ${state.counts.crossFunctionalFiles} cross-functional`,
+    `Open tasks: ${productivity.openTaskCount}`,
+    "\nMetrics:\n" + (metrics.join("\n") || "None"),
+    "\nDaily brief:\n" + (brief.join("\n") || "None"),
+    "\nTop unified inbox items:\n" + (topItems.join("\n") || "None"),
+    "\nProject signals:\n" + (projects.join("\n") || "None"),
+    "\nOpen tasks:\n" + (tasks.join("\n") || "None")
+  ].join("\n");
+}
+
 function describeError(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) return error.message;
   if (typeof error === "string" && error.trim()) return error;
@@ -1447,6 +1708,12 @@ function describeError(error: unknown, fallback: string): string {
     if (message) return message;
   }
   return fallback;
+}
+
+function compactResponse(value: string, maxLength: number): string {
+  const compacted = value.replace(/\s+/g, " ").trim();
+  if (compacted.length <= maxLength) return compacted;
+  return `${compacted.slice(0, Math.max(0, maxLength - 1)).trim()}...`;
 }
 
 function delay(ms: number): Promise<void> {

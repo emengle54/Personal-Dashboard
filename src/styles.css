@@ -204,6 +204,12 @@ button {
   background: #eaf5ed;
 }
 
+.status-pill.blocked {
+  color: #8a372e;
+  border-color: #efbbb4;
+  background: #fff0ed;
+}
+
 .last-updated {
   color: var(--muted);
   font-size: 13px;
@@ -662,6 +668,37 @@ button {
 .suggestion-box strong {
   overflow-wrap: anywhere;
   color: #4b3412;
+}
+
+.preview-claude-box {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0;
+  padding: 12px;
+  border: 1px solid #e3c6b6;
+  border-radius: 8px;
+  background: #fff7f2;
+}
+
+.preview-claude-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.preview-claude-result {
+  overflow: auto;
+  max-height: 260px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #efd7ca;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .preview-content {
@@ -1143,6 +1180,13 @@ button {
   font-family: inherit;
   font-size: 13px;
   line-height: 1.45;
+}
+
+.message-body-preview pre.plain-email-summary {
+  max-height: none;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.55;
 }
 
 .message-ai-status {
@@ -1665,6 +1709,35 @@ button {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 10px;
+}
+
+.ops-claude-panel {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #e3c6b6;
+  border-radius: 8px;
+  background: #fff7f2;
+}
+
+.ops-claude-panel.inline {
+  margin: 0 0 12px;
+}
+
+.ops-claude-panel pre {
+  overflow: auto;
+  max-height: 260px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #efd7ca;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .project-signal {

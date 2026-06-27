@@ -385,6 +385,16 @@ struct OutlookDraftResult {
     draft_id: Option<String>,
     subject: String,
     result: String,
+    web_link: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ClaudeHubResult {
+    mode: String,
+    text: String,
+    model: String,
+    source: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -453,6 +463,7 @@ struct AppRuntimeInfo {
 #[serde(rename_all = "camelCase")]
 struct OpenAiConnectionStatus {
     configured: bool,
+    ready: bool,
     model: String,
     source: String,
     label: String,
@@ -1738,7 +1749,14 @@ fn graph_recipients(to: &str) -> Vec<Value> {
     to.split([';', ','])
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .map(|address| json!({ "emailAddress": { "address": address } }))
+        .map(|address| {
+            let parsed_address = address
+                .split_once('<')
+                .and_then(|(_, rest)| rest.split_once('>').map(|(email, _)| email.trim()))
+                .filter(|value| !value.is_empty())
+                .unwrap_or(address);
+            json!({ "emailAddress": { "address": parsed_address } })
+        })
         .collect()
 }
 
@@ -1794,8 +1812,9 @@ fn graph_create_draft_blocking(
             .as_str()
             .unwrap_or(&draft.subject)
             .to_string(),
+        web_link: created["webLink"].as_str().map(|value| value.to_string()),
         result: format!(
-            "Saved Microsoft Graph draft: {}",
+            "Saved Microsoft Graph draft: {}. Open Outlook Drafts if it does not appear immediately.",
             created["subject"].as_str().unwrap_or(&draft.subject)
         ),
     })
@@ -1830,6 +1849,7 @@ fn graph_send_draft_blocking(
     Ok(OutlookDraftResult {
         draft_id: None,
         subject: draft.subject.clone(),
+        web_link: None,
         result: format!("Sent Microsoft Graph email: {}", draft.subject),
     })
 }
@@ -2221,17 +2241,17 @@ fn anthropic_key_validation_message(api_key: &str, source: &str) -> Option<Strin
     let trimmed = api_key.trim();
     if trimmed.is_empty() {
         return Some(
-            "Claude email AI is not configured. Add an Anthropic API key in Settings.".to_string(),
+            "Claude API is not configured. Add an Anthropic API key in Settings.".to_string(),
         );
     }
     if !trimmed.starts_with("sk-ant-") {
         return Some(format!(
-            "Claude email AI has a saved {source} key, but it does not look like an Anthropic API key. Paste an Anthropic key that starts with sk-ant- in Settings."
+            "Claude API has a saved {source} key, but it does not look like an Anthropic API key. Paste an Anthropic key that starts with sk-ant- in Settings."
         ));
     }
     if trimmed.len() < 40 {
         return Some(format!(
-            "Claude email AI has a saved {source} key, but it is shorter than expected. Paste the full Anthropic API key in Settings."
+            "Claude API has a saved {source} key, but it is shorter than expected. Paste the full Anthropic API key in Settings."
         ));
     }
     None
@@ -2244,6 +2264,7 @@ fn openai_status(conn: &Connection) -> Result<OpenAiConnectionStatus, String> {
             if let Some(label) = anthropic_key_validation_message(&api_key, &source) {
                 return Ok(OpenAiConnectionStatus {
                     configured: true,
+                    ready: false,
                     model,
                     source,
                     label: format!("{label} Local fallback summaries and reply drafts are still available."),
@@ -2251,18 +2272,20 @@ fn openai_status(conn: &Connection) -> Result<OpenAiConnectionStatus, String> {
             }
             Ok(OpenAiConnectionStatus {
                 configured: true,
+                ready: true,
                 model: model.clone(),
                 source,
                 label: format!(
-                    "Claude email AI is ready for dashboard summaries and replies using {model}."
+                    "Claude API is ready for AI Hub, files, and email using {model}."
                 ),
             })
         }
         None => Ok(OpenAiConnectionStatus {
-            configured: true,
+            configured: false,
+            ready: false,
             model,
             source: "missing".to_string(),
-            label: "Claude email AI is not configured. Local fallback summaries and reply drafts are available."
+            label: "Claude API is not configured. Email can still use local fallback summaries and reply drafts."
                 .to_string(),
         }),
     }
@@ -2322,27 +2345,27 @@ fn email_ai_prompt(
     match action {
         "summary" => Ok(format!(
             "Review the complete Outlook email/thread below. Treat the top/latest message as the primary item, but use quoted history when it changes context.\n\
-             Summarize in clear business language for Ethan.\n\
+             Summarize it in plain, natural business language for Ethan.\n\
              Include concrete asks, decisions, deadlines, dates, names, owners, commitments, numbers, document references, attachments, and important context.\n\
              Ignore boilerplate disclaimers and signatures unless they change the meaning.\n\
-             Use this exact structure:\n\
-             Summary:\n\
-             Key details:\n\
-             Actions / owners:\n\
-             Suggested next step:\n\
-             If there is no action needed, say that clearly.\n\n{}",
+             Do not use markdown tables, numbered outlines, labels like 'Summary:' or 'Key details:', or long bullet dumps.\n\
+             Write 2 to 4 short paragraphs max.\n\
+             First paragraph: what the email is about and why it matters.\n\
+             Second paragraph: the specific ask, deadline, decision, or context Ethan needs to know.\n\
+             Final paragraph: state the recommended next step in plain language. If no action is needed, say so clearly.\n\n{}",
             context
         )),
         "reply" => Ok(format!(
             "Review the complete Outlook email/thread below before drafting.\n\
              Identify the latest sender's ask, the thread history, any deadlines, attachments, decisions, and whether Ethan is the right person to respond.\n\
-             Draft a professional, concise, friendly reply from Ethan that responds to the actual latest email and uses the thread context.\n\
+             Draft a professional, concise, friendly reply from Ethan that responds directly to the actual latest email and uses the thread context.\n\
+             Write it as an actual ready-to-send email, not analysis, options, questions, or a template.\n\
              Do not write a generic acknowledgement such as 'Thanks, received.'\n\
              Do not invent facts, promises, dates, availability, approvals, documents, or attachments that are not supported by the email.\n\
-             If information is missing, ask a specific clarifying question instead of pretending to know.\n\
-             If the message needs action, address the action directly and include a practical next step.\n\
-             If no reply is clearly needed, write a short reply only if it would move the thread forward; otherwise say no reply is recommended and explain why.\n\
-             Return only the reply body, ready to paste into Outlook. Include an appropriate closing with Ethan's name.\n\n{}",
+             Do not ask clarifying questions. If a specific fact is missing, acknowledge what Ethan can do next without guessing, such as reviewing the item, following up, or confirming after checking.\n\
+             If the message asks for action, address that action directly and include the most practical next step supported by the thread.\n\
+             If the thread does not require a substantive response, still draft a brief useful reply that closes the loop or confirms the next step. Do not say 'no reply is recommended.'\n\
+             Return only the reply body, ready to paste into Outlook. Include an appropriate greeting and a closing with Ethan's name.\n\n{}",
             context
         )),
         _ => Err("Unsupported email AI action.".to_string()),
@@ -2355,7 +2378,7 @@ fn email_ai_system_prompt(action: &str) -> &'static str {
             "You are a careful executive email assistant. You read full Outlook threads, separate the latest message from quoted history, and produce faithful summaries without inventing details."
         }
         "reply" => {
-            "You are a careful executive email reply drafter for Ethan. You must ground every reply in the provided email thread, never produce generic filler, and never invent unsupported facts."
+            "You are a careful executive email reply drafter for Ethan. You write actual ready-to-send replies grounded in the provided email thread. Never produce generic filler, questions, analysis, or unsupported facts."
         }
         _ => "You are a careful executive email assistant.",
     }
@@ -2443,26 +2466,22 @@ fn local_email_summary(message: &EmailMailboxMessage) -> String {
         .first()
         .cloned()
         .unwrap_or_else(|| compact_line(&message.preview, 220));
-    let detail_lines = if sentences.len() > 1 {
+    let detail_text = if sentences.len() > 1 {
         sentences
             .iter()
             .skip(1)
-            .take(3)
-            .map(|sentence| format!("- {sentence}"))
+            .take(2)
+            .cloned()
             .collect::<Vec<_>>()
-            .join("\n")
+            .join(" ")
     } else {
-        "- No additional body details were available in the synced message.".to_string()
+        "No additional body details were available in the synced message.".to_string()
     };
-    let action_lines = if actions.is_empty() {
-        "- No explicit action was detected locally; review the original email before acting."
+    let action_text = if actions.is_empty() {
+        "No explicit action was detected locally, so Ethan should review the original email before acting."
             .to_string()
     } else {
-        actions
-            .iter()
-            .map(|action| format!("- {action}"))
-            .collect::<Vec<_>>()
-            .join("\n")
+        format!("The likely next step is to address this item: {}", actions[0])
     };
     let attachment_note = if message.has_attachments {
         message
@@ -2481,14 +2500,14 @@ fn local_email_summary(message: &EmailMailboxMessage) -> String {
         "None".to_string()
     };
     format!(
-        "Summary:\n{overview}\n\nKey details:\n- From: {} <{}>\n- Received: {}\n- Subject: {}\n- Attachments: {}\n{}\n\nActions / owners:\n{}\n\nSuggested next step:\nReview the original email, then use the reply draft if a response is needed.\n\nGenerated locally because Claude was unavailable.",
+        "{overview}\n\nThis came from {} <{}> on {} about \"{}\". Attachments: {}. {}\n\n{} This was generated locally because Claude was unavailable.",
         message.from,
         message.from_email,
         message.received_at,
         message.subject,
         attachment_note,
-        detail_lines,
-        action_lines
+        detail_text,
+        action_text
     )
 }
 
@@ -2507,26 +2526,21 @@ fn local_email_reply(message: &EmailMailboxMessage) -> String {
     let body = local_email_body(message);
     let actions = local_action_candidates(&body);
     let body_excerpt = compact_line(&body, 260);
-    let action_block = if actions.is_empty() {
-        "I do not see a specific action clearly called out from the local text alone.".to_string()
+    let response_block = if actions.is_empty() {
+        "I have this and will review the details so I can close the loop appropriately.".to_string()
     } else {
         format!(
-            "From the thread, I see the main point as: {}",
-            actions
-                .iter()
-                .take(2)
-                .map(|action| compact_line(action, 150))
-                .collect::<Vec<_>>()
-                .join(" / ")
+            "I see the key point from the thread: {} I will use that as the next step and follow through accordingly.",
+            compact_line(&actions[0], 180)
         )
     };
     let attachment_note = if message.has_attachments {
-        "I also see there may be attachment context to confirm before sending."
+        "I also see attachment context and will account for it before finalizing."
     } else {
-        "I do not see attachment metadata in the synced message."
+        ""
     };
     format!(
-        "Hi {},\n\nThanks for sending this over. I am looking at \"{}\".\n\n{action_block} {attachment_note}\n\nBased on the synced thread text I can see, the relevant context is: \"{}\"\n\nI will review the original thread and follow up with a specific answer or next step.\n\nBest,\nEthan\n\n[Local fallback draft because Claude was unavailable. This is not an AI-reviewed response; please review against the original email before sending.]",
+        "Hi {},\n\nThanks for sending this over. {response_block} {attachment_note}\n\nFor context, I am looking at \"{}\" and the synced thread text says: \"{}\"\n\nBest,\nEthan\n\n[Local fallback draft because Claude was unavailable. This is not an AI-reviewed response; please review against the original email before sending.]",
         sender_first_name(message),
         message.subject,
         body_excerpt
@@ -2559,7 +2573,7 @@ enum ClaudeCallResult {
     Text(String),
     /// A soft failure (network error, non-2xx such as a billing/credit error, or
     /// an empty response) — callers should use their local fallback.
-    FellBack,
+    FellBack(String),
     /// A hard error worth surfacing to the UI.
     Failed(String),
 }
@@ -2582,25 +2596,42 @@ fn anthropic_generate(
             ))
         }
     };
-    let response = match client
-        .post("https://api.anthropic.com/v1/messages")
-        .header("x-api-key", api_key)
-        .header("anthropic-version", ANTHROPIC_VERSION)
-        .json(&json!({
-            "model": model,
-            "system": system,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": user_prompt
-                }
-            ],
-            "max_tokens": max_tokens
-        }))
-        .send()
-    {
-        Ok(response) => response,
-        Err(_) => return ClaudeCallResult::FellBack,
+    let payload = json!({
+        "model": model,
+        "system": system,
+        "messages": [
+            {
+                "role": "user",
+                "content": user_prompt
+            }
+        ],
+        "max_tokens": max_tokens
+    });
+    // Transient network failures (a dropped connection or a momentary DNS/TLS
+    // hiccup on the corporate network) otherwise send the user straight to a
+    // local draft. Retry the send a couple of times with a short backoff before
+    // giving up, so a single blip no longer loses the Claude response.
+    let mut attempt = 0u32;
+    let response = loop {
+        attempt += 1;
+        match client
+            .post("https://api.anthropic.com/v1/messages")
+            .header("x-api-key", api_key)
+            .header("anthropic-version", ANTHROPIC_VERSION)
+            .json(&payload)
+            .send()
+        {
+            Ok(response) => break response,
+            Err(_) if attempt < 3 => {
+                std::thread::sleep(Duration::from_millis(600 * u64::from(attempt)));
+                continue;
+            }
+            Err(error) => {
+                return ClaudeCallResult::FellBack(format!(
+                    "Claude request could not reach Anthropic after 3 attempts: {error}"
+                ))
+            }
+        }
     };
     let status = response.status();
     let text = match response.text() {
@@ -2618,11 +2649,22 @@ fn anthropic_generate(
         }
     };
     if !status.is_success() {
-        return ClaudeCallResult::FellBack;
+        let api_message = value
+            .get("error")
+            .and_then(|error| error.get("message"))
+            .and_then(Value::as_str)
+            .unwrap_or(text.as_str());
+        return ClaudeCallResult::FellBack(format!(
+            "Claude API returned HTTP {}: {}",
+            status.as_u16(),
+            api_message
+        ));
     }
     match anthropic_response_text(&value) {
         Some(generated) => ClaudeCallResult::Text(generated),
-        None => ClaudeCallResult::FellBack,
+        None => ClaudeCallResult::FellBack(
+            "Claude response did not contain usable text content.".to_string(),
+        ),
     }
 }
 
@@ -2656,7 +2698,7 @@ fn generate_email_ai_blocking(
             model,
             source: "anthropic".to_string(),
         }),
-        ClaudeCallResult::FellBack => {
+        ClaudeCallResult::FellBack(_) => {
             local_email_ai_result(action, message, "local-fallback".to_string())
         }
         ClaudeCallResult::Failed(error) => Err(error),
@@ -2679,13 +2721,14 @@ fn compose_email_prompt(instruction: &str, profile: Option<&EmailConnectorProfil
     format!(
         "Write a complete email based on the instruction below.\n\
          Return EXACTLY this format, with nothing before or after it:\n\
-         To: <recipient email or name if the instruction names one, otherwise leave blank>\n\
+         To: <recipient email address only if the instruction provides one, otherwise leave blank>\n\
          Subject: <a concise, specific subject line>\n\
          \n\
          <the full email body, including a greeting and a sign-off from {sender}>\n\n\
          Rules:\n\
          - Keep it professional, concise, and friendly.\n\
          - Use only information supported by the instruction. Do not invent facts, names, dates, numbers, or attachments.\n\
+         - The To line must contain a real email address. If the instruction only names a person without an email address, leave To blank.\n\
          - For any specific detail the instruction does not provide, insert a [PLACEHOLDER] the user can fill in.\n\
          - Output only the email in the format above; do not add commentary or explain your choices.\n\n\
          Instruction:\n{instruction}",
@@ -2799,10 +2842,94 @@ fn compose_email_ai_blocking(
                 source: "anthropic".to_string(),
             })
         }
-        ClaudeCallResult::FellBack => Ok(local_compose_email_result(
+        ClaudeCallResult::FellBack(_) => Ok(local_compose_email_result(
             &instruction,
             profile.as_ref(),
             model,
+        )),
+        ClaudeCallResult::Failed(error) => Err(error),
+    }
+}
+
+fn claude_hub_system_prompt() -> &'static str {
+    "You are Claude running inside Ethan's Master Agent Dashboard. Use plain language, be specific, and ground every answer in the user's prompt and any dashboard context. Do not invent facts. When details are missing, give the best useful output with neutral placeholders or next steps rather than asking the user questions."
+}
+
+fn claude_hub_mode_instruction(mode: &str) -> &'static str {
+    match mode {
+        "summarize" => {
+            "Summarize this in plain language. Give the bottom line first, then the key details and practical next step. Avoid headings unless they make the answer easier to scan."
+        }
+        "rewrite" => {
+            "Rewrite this so it is clearer, tighter, and more professional while preserving the meaning. Return only the improved version."
+        }
+        "plan" => {
+            "Turn this into an action plan. Include concrete steps, owners if named, deadlines if present, and the next practical move."
+        }
+        "email" => {
+            "Draft a ready-to-send email from Ethan. Use only supported details, do not invent recipients, dates, promises, attachments, or approvals, and return only the email body."
+        }
+        "risk" => {
+            "Review this for risks, gaps, missing assumptions, and decisions needed. Be direct and practical, then recommend the next step."
+        }
+        _ => {
+            "Answer directly and helpfully in plain language. If the prompt is asking for a deliverable, produce the deliverable instead of explaining how to make it."
+        }
+    }
+}
+
+fn claude_hub_prompt(mode: &str, prompt: &str, context: Option<&str>) -> String {
+    let mut full_prompt = format!(
+        "Task mode: {}\nInstruction: {}\n\nUser prompt:\n{}",
+        mode,
+        claude_hub_mode_instruction(mode),
+        prompt.trim()
+    );
+    if let Some(context) = context.map(str::trim).filter(|value| !value.is_empty()) {
+        full_prompt.push_str("\n\nDashboard context:\n");
+        full_prompt.push_str(context);
+    }
+    full_prompt
+}
+
+fn generate_claude_hub_blocking(
+    db_path: PathBuf,
+    prompt: String,
+    mode: String,
+    context: Option<String>,
+) -> Result<ClaudeHubResult, String> {
+    let prompt = prompt.trim().to_string();
+    if prompt.is_empty() {
+        return Err("Enter a prompt before running a Claude AI Hub action.".to_string());
+    }
+    let normalized_mode = match mode.trim() {
+        "summarize" | "rewrite" | "plan" | "email" | "risk" => mode.trim().to_string(),
+        _ => "answer".to_string(),
+    };
+    let conn = connection(&db_path)?;
+    let model = email_ai_model(&conn)?;
+    let Some((api_key, source)) = email_ai_api_key(&conn)? else {
+        return Err("Claude is not configured. Add an Anthropic API key in Settings before using AI Hub Claude buttons.".to_string());
+    };
+    if let Some(message) = anthropic_key_validation_message(&api_key, &source) {
+        return Err(message);
+    }
+    let user_prompt = claude_hub_prompt(&normalized_mode, &prompt, context.as_deref());
+    match anthropic_generate(
+        &api_key,
+        &model,
+        claude_hub_system_prompt(),
+        &user_prompt,
+        1200,
+    ) {
+        ClaudeCallResult::Text(text) => Ok(ClaudeHubResult {
+            mode: normalized_mode,
+            text,
+            model,
+            source: "anthropic".to_string(),
+        }),
+        ClaudeCallResult::FellBack(reason) => Err(format!(
+            "{reason} Check the Anthropic key, billing, and network connection, then try again."
         )),
         ClaudeCallResult::Failed(error) => Err(error),
     }
@@ -2839,6 +2966,13 @@ fn save_openai_api_key(
 }
 
 #[tauri::command(rename_all = "camelCase")]
+fn clear_openai_api_key(state: State<AppState>) -> Result<OpenAiConnectionStatus, String> {
+    let conn = connection(&state.db_path)?;
+    delete_app_setting(&conn, EMAIL_AI_API_KEY_SETTING)?;
+    openai_status(&conn)
+}
+
+#[tauri::command(rename_all = "camelCase")]
 async fn generate_email_ai(
     action: String,
     message: EmailMailboxMessage,
@@ -2862,6 +2996,21 @@ async fn compose_email_ai(
     let db_path = state.db_path.clone();
     tauri::async_runtime::spawn_blocking(move || {
         compose_email_ai_blocking(db_path, instruction, profile)
+    })
+    .await
+    .map_err(to_string_error)?
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn generate_claude_hub(
+    prompt: String,
+    mode: String,
+    context: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<ClaudeHubResult, String> {
+    let db_path = state.db_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        generate_claude_hub_blocking(db_path, prompt, mode, context)
     })
     .await
     .map_err(to_string_error)?
@@ -3107,6 +3256,7 @@ try { $draft.Display() } catch {}
 [pscustomobject]@{
   draftId = [string]$draft.EntryID
   subject = [string]$draft.Subject
+  webLink = $null
   result = ('Saved Outlook draft: ' + [string]$draft.Subject)
 } | ConvertTo-Json -Depth 4 -Compress
 "#;
@@ -3162,6 +3312,7 @@ $mail.Send()
 [pscustomobject]@{
   draftId = $null
   subject = $subject
+  webLink = $null
   result = ('Sent Outlook email: ' + $subject)
 } | ConvertTo-Json -Depth 4 -Compress
 "#;
@@ -5885,6 +6036,20 @@ fn to_string_error<E: std::fmt::Display>(error: E) -> String {
 mod tests {
     use super::*;
 
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    fn test_settings_db(name: &str) -> (PathBuf, Connection) {
+        let root = std::env::temp_dir().join(format!(
+            "master-agent-dashboard-{name}-{}",
+            Utc::now().timestamp_nanos_opt().unwrap_or_default()
+        ));
+        fs::create_dir_all(&root).expect("create temp test root");
+        let db_path = root.join("dashboard.sqlite");
+        ensure_database(&db_path).expect("create test db");
+        let conn = connection(&db_path).expect("connect test db");
+        (root, conn)
+    }
+
     fn test_email_folder(id: &str, name: &str, kind: Option<&str>) -> EmailFolder {
         EmailFolder {
             id: id.to_string(),
@@ -5966,6 +6131,61 @@ mod tests {
     }
 
     #[test]
+    fn openai_status_marks_missing_key_not_ready() {
+        let _guard = ENV_LOCK.lock().expect("env lock");
+        let previous_key = std::env::var("ANTHROPIC_API_KEY").ok();
+        std::env::remove_var("ANTHROPIC_API_KEY");
+        let (root, conn) = test_settings_db("openai-status-missing");
+
+        let status = openai_status(&conn).expect("status");
+
+        assert!(!status.configured);
+        assert!(!status.ready);
+        assert_eq!(status.source, "missing");
+        assert!(status.label.contains("not configured"));
+
+        drop(conn);
+        fs::remove_dir_all(root).ok();
+        if let Some(value) = previous_key {
+            std::env::set_var("ANTHROPIC_API_KEY", value);
+        }
+    }
+
+    #[test]
+    fn openai_status_marks_invalid_saved_key_configured_but_not_ready() {
+        let (root, conn) = test_settings_db("openai-status-invalid");
+        save_app_setting(&conn, EMAIL_AI_API_KEY_SETTING, "not-a-secret").expect("save key");
+
+        let status = openai_status(&conn).expect("status");
+
+        assert!(status.configured);
+        assert!(!status.ready);
+        assert_eq!(status.source, "settings");
+        assert!(status.label.contains("does not look like an Anthropic API key"));
+
+        drop(conn);
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn openai_status_marks_valid_saved_key_ready() {
+        let (root, conn) = test_settings_db("openai-status-valid");
+        let key = format!("sk-ant-api03-{}", "a".repeat(64));
+        save_app_setting(&conn, EMAIL_AI_API_KEY_SETTING, &key).expect("save key");
+        save_app_setting(&conn, EMAIL_AI_MODEL_SETTING, "Sonnet 4.7").expect("save model");
+
+        let status = openai_status(&conn).expect("status");
+
+        assert!(status.configured);
+        assert!(status.ready);
+        assert_eq!(status.source, "settings");
+        assert_eq!(status.model, DEFAULT_CLAUDE_EMAIL_MODEL);
+
+        drop(conn);
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
     fn normalize_claude_model_handles_friendly_sonnet_label() {
         assert_eq!(normalize_claude_model("Sonnet 4.7"), "claude-sonnet-4-6");
     }
@@ -5980,8 +6200,9 @@ mod tests {
         .expect("local summary");
 
         assert_eq!(result.source, "local_fallback");
-        assert!(result.text.contains("Summary:"));
-        assert!(result.text.contains("Actions / owners:"));
+        assert!(result.text.contains("This came from"));
+        assert!(result.text.contains("likely next step"));
+        assert!(!result.text.contains("Actions / owners:"));
     }
 
     #[test]
@@ -6005,6 +6226,8 @@ mod tests {
         assert!(prompt.contains("Review the complete Outlook email/thread"));
         assert!(prompt.contains("latest sender's ask"));
         assert!(prompt.contains("Do not write a generic acknowledgement"));
+        assert!(prompt.contains("Do not ask clarifying questions"));
+        assert!(prompt.contains("Do not say 'no reply is recommended.'"));
     }
 
     #[test]
@@ -6472,8 +6695,10 @@ fn main() {
             start_graph_auth,
             get_openai_connection_status,
             save_openai_api_key,
+            clear_openai_api_key,
             generate_email_ai,
             compose_email_ai,
+            generate_claude_hub,
             sync_outlook_mailbox,
             create_outlook_draft,
             send_outlook_draft,
