@@ -1,24 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity,
-  Bot,
-  BrainCircuit,
-  Building2,
   CheckSquare,
   CornerDownLeft,
   Files,
   Globe,
-  HeartPulse,
   Home,
-  Inbox,
-  ListChecks,
   Mail,
-  Rocket,
   Search,
   Settings,
   Sparkles,
   StickyNote,
-  Target,
   Terminal
 } from "lucide-react";
 import { launchCatalog, normalizeUrl } from "../../services/launcher/launchCatalog";
@@ -49,20 +40,11 @@ interface CommandPaletteProps {
 
 const NAV: { view: ViewKey; label: string; icon: JSX.Element }[] = [
   { view: "home", label: "Today Command Center", icon: <Home size={16} /> },
-  { view: "inbox", label: "Unified Inbox", icon: <Inbox size={16} /> },
-  { view: "sprint", label: "Review Sprint Mode", icon: <Target size={16} /> },
-  { view: "launcher", label: "Launcher", icon: <Rocket size={16} /> },
-  { view: "aihub", label: "AI Hub", icon: <Sparkles size={16} /> },
-  { view: "workspace", label: "Workspace (Tasks & Notes)", icon: <CheckSquare size={16} /> },
-  { view: "files", label: "Files", icon: <Files size={16} /> },
-  { view: "review", label: "Review queue", icon: <ListChecks size={16} /> },
   { view: "email", label: "Email", icon: <Mail size={16} /> },
-  { view: "agents", label: "Agents", icon: <Bot size={16} /> },
-  { view: "departments", label: "Departments", icon: <Building2 size={16} /> },
-  { view: "ai", label: "AI Work", icon: <BrainCircuit size={16} /> },
-  { view: "activity", label: "Activity log", icon: <Activity size={16} /> },
-  { view: "health", label: "Health diagnostics", icon: <HeartPulse size={16} /> },
-  { view: "settings", label: "Settings", icon: <Settings size={16} /> }
+  { view: "files", label: "Files & Review Queue", icon: <Files size={16} /> },
+  { view: "workspace", label: "Workspace (Tasks & Notes)", icon: <CheckSquare size={16} /> },
+  { view: "aihub", label: "AI Hub", icon: <Sparkles size={16} /> },
+  { view: "settings", label: "Settings, Health & Activity", icon: <Settings size={16} /> }
 ];
 
 function looksLikeUrl(value: string): boolean {

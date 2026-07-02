@@ -1,21 +1,12 @@
-import { Activity, Bot, BrainCircuit, Building2, CheckSquare, Files, HeartPulse, Home, Inbox, ListChecks, Mail, Rocket, Search, Settings, Sparkles, Target } from "lucide-react";
+import { CheckSquare, Files, Home, Mail, Search, Settings, Sparkles } from "lucide-react";
 
 export type ViewKey =
   | "home"
-  | "inbox"
-  | "sprint"
-  | "launcher"
-  | "aihub"
-  | "workspace"
-  | "files"
-  | "review"
-  | "search"
-  | "agents"
   | "email"
-  | "departments"
-  | "ai"
-  | "activity"
-  | "health"
+  | "files"
+  | "workspace"
+  | "aihub"
+  | "search"
   | "settings";
 
 interface SidebarProps {
@@ -25,19 +16,10 @@ interface SidebarProps {
 
 const navItems = [
   { key: "home" as const, label: "Today", icon: Home },
-  { key: "inbox" as const, label: "Inbox", icon: Inbox },
-  { key: "sprint" as const, label: "Sprint", icon: Target },
-  { key: "launcher" as const, label: "Launcher", icon: Rocket },
-  { key: "aihub" as const, label: "AI Hub", icon: Sparkles },
-  { key: "workspace" as const, label: "Workspace", icon: CheckSquare },
-  { key: "files" as const, label: "Files", icon: Files },
-  { key: "review" as const, label: "Review", icon: ListChecks },
   { key: "email" as const, label: "Email", icon: Mail },
-  { key: "agents" as const, label: "Agents", icon: Bot },
-  { key: "departments" as const, label: "Departments", icon: Building2 },
-  { key: "ai" as const, label: "AI Work", icon: BrainCircuit },
-  { key: "activity" as const, label: "Activity Log", icon: Activity },
-  { key: "health" as const, label: "Health", icon: HeartPulse },
+  { key: "files" as const, label: "Files", icon: Files },
+  { key: "workspace" as const, label: "Workspace", icon: CheckSquare },
+  { key: "aihub" as const, label: "AI Hub", icon: Sparkles },
   { key: "settings" as const, label: "Settings", icon: Settings }
 ];
 

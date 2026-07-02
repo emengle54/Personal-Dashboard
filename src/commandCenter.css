@@ -761,3 +761,61 @@
   padding: 1px 5px;
   background: var(--surface);
 }
+
+/* ---- Unified layout: view tabs (Files / Settings sections) ---- */
+.view-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 4px;
+  background: #eef1f4;
+  border-radius: 12px;
+  width: fit-content;
+}
+
+.view-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  background: transparent;
+  padding: 8px 16px;
+  border-radius: 9px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #4b5563;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.view-tab:hover {
+  color: #111827;
+}
+
+.view-tab.active {
+  background: #ffffff;
+  color: #111827;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+
+/* ---- Today: quick launch strip ---- */
+.quick-launch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.launch-tile.compact {
+  padding: 10px;
+  gap: 6px;
+}
+
+.launch-tile.compact .launch-tile-icon {
+  width: 34px;
+  height: 34px;
+}
+
+.quick-launch-hint {
+  margin: 10px 2px 0;
+  font-size: 0.78rem;
+  color: #6b7280;
+}

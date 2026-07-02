@@ -1,23 +1,36 @@
-import { ArrowRight, CheckCircle2, HeartPulse, Inbox, RefreshCw, Rocket, ShieldCheck, Sparkles, TimerReset } from "lucide-react";
-import { useMemo } from "react";
-import { buildOperationsSnapshot, type OperationsInboxItem } from "../../services/operations/operationsService";
-import type { ClaudeHubResult, DashboardState, FileRecord, ProductivitySnapshot } from "../../types";
+import { CheckCircle2, HeartPulse, Inbox, RefreshCw, Rocket, RefreshCw as SyncIcon, ShieldCheck, Sparkles, TimerReset } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { launchCatalog } from "../../services/launcher/launchCatalog";
+import {
+  buildOperationsSnapshot,
+  labelForBucket,
+  type OperationsBucket,
+  type OperationsInboxItem
+} from "../../services/operations/operationsService";
+import type { ClaudeHubResult, DashboardState, FileRecord, LaunchTarget, ProductivitySnapshot } from "../../types";
 import type { ViewKey } from "../layout/Sidebar";
-import { BucketPill, OperationItemRow, PriorityPill } from "./operationsUi";
+import { LaunchIcon } from "../shared/iconMap";
+import { BucketPill, bucketTabs, OperationItemRow, PriorityPill } from "./operationsUi";
 
 interface TodayCommandCenterProps {
   state: DashboardState;
   productivity: ProductivitySnapshot;
   isDesktopRuntime: boolean;
   isOutlookSyncing: boolean;
+  graphConnected: boolean;
   onNavigate: (view: ViewKey) => void;
   onSelectFile: (file: FileRecord) => void;
   onOpenEmailMessage: (messageId: string) => void;
+  onLaunch: (target: LaunchTarget) => void;
   claudeResult?: ClaudeHubResult;
   claudeStatus?: string;
   isClaudeRunning?: boolean;
+  triageClaudeResult?: ClaudeHubResult;
+  triageClaudeStatus?: string;
+  isTriageClaudeRunning?: boolean;
   canUseClaude?: boolean;
   onRunClaudeBrief: () => Promise<void>;
+  onRunClaudeTriage: () => Promise<void>;
   onRefresh: () => Promise<void>;
   onSyncOutlook: () => Promise<void>;
 }
@@ -27,20 +40,30 @@ export function TodayCommandCenter({
   productivity,
   isDesktopRuntime,
   isOutlookSyncing,
+  graphConnected,
   onNavigate,
   onSelectFile,
   onOpenEmailMessage,
+  onLaunch,
   claudeResult,
   claudeStatus,
   isClaudeRunning,
+  triageClaudeResult,
+  triageClaudeStatus,
+  isTriageClaudeRunning,
   canUseClaude = false,
   onRunClaudeBrief,
+  onRunClaudeTriage,
   onRefresh,
   onSyncOutlook
 }: TodayCommandCenterProps) {
   const snapshot = useMemo(() => buildOperationsSnapshot({ state, productivity }), [state, productivity]);
   const focusItems = snapshot.inboxItems.filter((item) => item.bucket === "risk" || item.bucket === "needs_me").slice(0, 6);
   const quickWins = snapshot.inboxItems.filter((item) => item.bucket === "quick_win").slice(0, 4);
+  const [activeBucket, setActiveBucket] = useState<OperationsBucket | "all">("all");
+  const triageRef = useRef<HTMLElement>(null);
+  const triageItems = activeBucket === "all" ? snapshot.inboxItems : snapshot.inboxItems.filter((item) => item.bucket === activeBucket);
+  const quickLaunchItems = launchCatalog.slice(0, 8);
 
   function activate(item: OperationsInboxItem) {
     if (item.messageId) {
@@ -49,15 +72,18 @@ export function TodayCommandCenter({
     }
     if (item.file) {
       onSelectFile(item.file);
-      onNavigate(item.action === "open_sprint" ? "sprint" : "files");
+      onNavigate("files");
       return;
     }
     if (item.action === "open_workspace") onNavigate("workspace");
-    else if (item.action === "open_review") onNavigate("review");
-    else if (item.action === "open_sprint") onNavigate("sprint");
+    else if (item.action === "open_review" || item.action === "open_sprint") onNavigate("files");
     else if (item.action === "open_email") onNavigate("email");
-    else if (item.action === "open_health") onNavigate("health");
-    else if (item.action === "open_settings") onNavigate("settings");
+    else if (item.action === "open_health" || item.action === "open_settings") onNavigate("settings");
+  }
+
+  function focusTriage(bucket: OperationsBucket | "all") {
+    setActiveBucket(bucket);
+    triageRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   return (
@@ -132,8 +158,9 @@ export function TodayCommandCenter({
             className={`ops-metric ${metric.level}`}
             key={metric.label}
             onClick={() => {
-              if (metric.label === "Unified Inbox" || metric.label === "Needs Me") onNavigate("inbox");
-              else if (metric.label === "Review Sprint") onNavigate("sprint");
+              if (metric.label === "Unified Inbox") focusTriage("all");
+              else if (metric.label === "Needs Me") focusTriage("needs_me");
+              else if (metric.label === "Review Sprint") onNavigate("files");
               else if (metric.label === "Open Tasks") onNavigate("workspace");
               else onNavigate("files");
             }}
@@ -149,8 +176,8 @@ export function TodayCommandCenter({
         <div className="panel">
           <div className="panel-header">
             <h2>Needs Me Now</h2>
-            <button className="text-link-button" type="button" onClick={() => onNavigate("inbox")}>
-              Unified Inbox <ArrowRight size={14} />
+            <button className="text-link-button" type="button" onClick={() => focusTriage("needs_me")}>
+              Full triage below
             </button>
           </div>
           <div className="ops-list">
@@ -178,12 +205,107 @@ export function TodayCommandCenter({
       <section className="content-grid two-col">
         <div className="panel">
           <div className="panel-header">
+            <h2>Quick Launch</h2>
+            <Rocket size={18} />
+          </div>
+          <div className="quick-launch-grid">
+            {quickLaunchItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="launch-tile compact"
+                title={item.description ?? item.label}
+                onClick={() => onLaunch(item)}
+              >
+                <span className="launch-tile-icon" style={{ background: item.accent ?? "#475569" }}>
+                  <LaunchIcon name={item.icon} size={18} color="#fff" />
+                </span>
+                <span className="launch-tile-label">{item.label}</span>
+              </button>
+            ))}
+          </div>
+          <p className="quick-launch-hint">Press Ctrl+K for the full launcher, URL bar, and web search.</p>
+        </div>
+
+        <div className="panel">
+          <div className="panel-header">
+            <h2>One-Stop Status</h2>
+            <HeartPulse size={18} />
+          </div>
+          <div className="ops-status-grid">
+            <StatusLine label="Desktop actions" value={isDesktopRuntime ? "Available" : "Browser preview"} good={isDesktopRuntime} />
+            <StatusLine label="Outlook (Graph)" value={graphConnected ? "Connected" : "Not connected"} good={graphConnected} />
+            <StatusLine label="Claude AI" value={canUseClaude ? "Ready" : "Key needed"} good={canUseClaude} />
+            <StatusLine label="Mailbox cache" value={`${state.emailAgent.inbox.length} messages`} good={state.emailAgent.inbox.length > 0} />
+            <StatusLine label="File index" value={`${state.counts.totalFiles} files`} good={state.counts.totalFiles > 0} />
+            <StatusLine label="Safety gate" value={state.safetySettings.requireConfirmationForAllMutations ? "On" : "Review"} good={state.safetySettings.requireConfirmationForAllMutations} />
+          </div>
+          <button className="action-button ghost full-width" type="button" onClick={() => onNavigate("settings")}>
+            <ShieldCheck size={16} />
+            Open Settings, Health & Activity
+          </button>
+        </div>
+      </section>
+
+      <section className="panel unified-inbox-panel" ref={triageRef}>
+        <div className="panel-header">
+          <h2>{activeBucket === "all" ? "Full Triage - All Work" : `Full Triage - ${labelForBucket(activeBucket)}`}</h2>
+          <div className="button-stack">
+            <span className="count-pill">{triageItems.length} items</span>
+            <button
+              className="action-button ghost"
+              type="button"
+              onClick={() => void onRunClaudeTriage()}
+              disabled={!canUseClaude || isTriageClaudeRunning || triageItems.length === 0}
+              title={canUseClaude ? "Ask Claude to triage this queue" : "Add a valid Anthropic API key in Settings"}
+            >
+              <Sparkles size={16} />
+              {isTriageClaudeRunning ? "Triaging" : "Claude Triage"}
+            </button>
+          </div>
+        </div>
+        <div className="inbox-bucket-grid">
+          {bucketTabs.map((tab) => {
+            const count = tab.key === "all" ? snapshot.inboxItems.length : snapshot.bucketCounts[tab.key];
+            return (
+              <button
+                type="button"
+                className={activeBucket === tab.key ? "inbox-bucket active" : "inbox-bucket"}
+                key={tab.key}
+                onClick={() => setActiveBucket(tab.key)}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+                <strong>{count}</strong>
+              </button>
+            );
+          })}
+        </div>
+        {(triageClaudeStatus || triageClaudeResult) && (
+          <div className="ops-claude-panel inline">
+            {triageClaudeStatus && (
+              <p className={triageClaudeStatus.includes("could not") ? "status-message danger" : "status-message"}>{triageClaudeStatus}</p>
+            )}
+            {triageClaudeResult && <pre>{triageClaudeResult.text}</pre>}
+          </div>
+        )}
+        <div className="ops-list large">
+          {triageItems.map((item) => (
+            <OperationItemRow item={item} onActivate={activate} key={item.id} />
+          ))}
+          {triageItems.length === 0 && <p className="empty-state padded">No items in this bucket.</p>}
+        </div>
+      </section>
+
+      <section className="content-grid two-col">
+        <div className="panel">
+          <div className="panel-header">
             <h2>Project Signals</h2>
             <Sparkles size={18} />
           </div>
           <div className="project-signal-grid">
             {snapshot.projectSignals.map((project) => (
-              <button type="button" className="project-signal" key={project.name} onClick={() => onNavigate(project.reviewItems > 0 ? "sprint" : "files")}>
+              <button type="button" className="project-signal" key={project.name} onClick={() => onNavigate("files")}>
                 <strong>{project.name}</strong>
                 <span>{project.files} files</span>
                 <em>{project.reviewItems} review items</em>
@@ -195,19 +317,18 @@ export function TodayCommandCenter({
 
         <div className="panel">
           <div className="panel-header">
-            <h2>One-Stop Status</h2>
-            <HeartPulse size={18} />
+            <h2>Recent Launches</h2>
+            <SyncIcon size={18} />
           </div>
-          <div className="ops-status-grid">
-            <StatusLine label="Desktop actions" value={isDesktopRuntime ? "Available" : "Browser preview"} good={isDesktopRuntime} />
-            <StatusLine label="Mailbox cache" value={`${state.emailAgent.inbox.length} messages`} good={state.emailAgent.inbox.length > 0} />
-            <StatusLine label="File index" value={`${state.counts.totalFiles} files`} good={state.counts.totalFiles > 0} />
-            <StatusLine label="Safety gate" value={state.safetySettings.requireConfirmationForAllMutations ? "On" : "Review"} good={state.safetySettings.requireConfirmationForAllMutations} />
-          </div>
-          <button className="action-button ghost full-width" type="button" onClick={() => onNavigate("health")}>
-            <ShieldCheck size={16} />
-            Open Full Health Check
-          </button>
+          <ul className="recent-launch-list">
+            {productivity.recentLaunches.slice(0, 6).map((entry) => (
+              <li key={entry.id}>
+                <span className="recent-launch-label">{entry.label}</span>
+                <span className="recent-launch-time">{new Date(entry.launchedAt).toLocaleString()}</span>
+              </li>
+            ))}
+            {productivity.recentLaunches.length === 0 && <p className="empty-state">Nothing launched yet. Use Quick Launch or Ctrl+K.</p>}
+          </ul>
         </div>
       </section>
     </div>

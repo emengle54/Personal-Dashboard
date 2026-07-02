@@ -1,14 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityLog } from "./components/activity/ActivityLog";
-import { AgentOrgChart } from "./components/agents/AgentOrgChart";
 import { ConfirmationModal } from "./components/confirmation/ConfirmationModal";
-import { DepartmentCards } from "./components/departments/DepartmentCards";
 import { EmailWorkspace } from "./components/email/EmailWorkspace";
 import { FileExplorer } from "./components/files/FileExplorer";
 import { HealthView } from "./components/health/HealthView";
 import { TodayCommandCenter } from "./components/operations/TodayCommandCenter";
-import { UnifiedInboxView } from "./components/operations/UnifiedInboxView";
-import { ReviewSprintView } from "./components/operations/ReviewSprintView";
 import { PreviewPanel } from "./components/files/PreviewPanel";
 import { Sidebar, type ViewKey } from "./components/layout/Sidebar";
 import { ReviewQueue } from "./components/review/ReviewQueue";
@@ -62,9 +58,7 @@ import {
   updateDraftConfirmation,
   upsertTestDraft
 } from "./services/email/emailAgentService";
-import { LauncherView } from "./components/launcher/LauncherView";
 import { AiHubView } from "./components/ai/AiHubView";
-import { AiWorkView } from "./components/ai/AiWorkView";
 import { WorkspaceView } from "./components/workspace/WorkspaceView";
 import { CommandPalette } from "./components/command/CommandPalette";
 import { masterAgent } from "./agents/master/masterAgent";
@@ -119,6 +113,8 @@ export function App() {
     return { ...initial, emailAgent: loadCachedEmailAgent() ?? initial.emailAgent };
   });
   const [activeView, setActiveView] = useState<ViewKey>("home");
+  const [filesTab, setFilesTab] = useState<"browse" | "review">("browse");
+  const [settingsTab, setSettingsTab] = useState<"preferences" | "health" | "activity">("preferences");
   const [selectedFile, setSelectedFile] = useState<FileRecord | undefined>();
   const [selectedPreview, setSelectedPreview] = useState<FilePreview | undefined>();
   const [fileClaudeResult, setFileClaudeResult] = useState<ClaudeHubResult | undefined>();
@@ -620,11 +616,9 @@ export function App() {
     if (response.files && response.files.length > 0) {
       setSelectedFile(response.files[0]);
     }
-    if (response.agents || response.orgChart) {
-      setActiveView("agents");
-    }
     if (response.activity) {
-      setActiveView("activity");
+      setActiveView("settings");
+      setSettingsTab("activity");
     }
     if (response.routedAgentId === "email-agent") {
       setActiveView("email");
@@ -1417,59 +1411,25 @@ export function App() {
                 productivity={productivity}
                 isDesktopRuntime={desktopRuntime}
                 isOutlookSyncing={outlookSyncing}
+                graphConnected={Boolean(graphStatus?.authenticated)}
                 onNavigate={setActiveView}
                 onSelectFile={setSelectedFile}
                 onOpenEmailMessage={(messageId) => {
                   setActiveView("email");
                   void handleSelectOutlookMessage(messageId);
                 }}
+                onLaunch={(target) => void handleLaunchTarget(target)}
                 claudeResult={dailyClaudeResult}
                 claudeStatus={dailyClaudeStatus}
                 isClaudeRunning={dailyClaudeRunning}
+                triageClaudeResult={triageClaudeResult}
+                triageClaudeStatus={triageClaudeStatus}
+                isTriageClaudeRunning={triageClaudeRunning}
                 canUseClaude={isClaudeReady(openAiStatus)}
                 onRunClaudeBrief={() => handleRunOperationsClaudeBrief("daily")}
-                onRefresh={refresh}
-                onSyncOutlook={handleSyncOutlookConnector}
-              />
-            )}
-            {activeView === "inbox" && (
-              <UnifiedInboxView
-                state={state}
-                productivity={productivity}
-                onNavigate={setActiveView}
-                onSelectFile={setSelectedFile}
-                onOpenEmailMessage={(messageId) => {
-                  setActiveView("email");
-                  void handleSelectOutlookMessage(messageId);
-                }}
-                claudeResult={triageClaudeResult}
-                claudeStatus={triageClaudeStatus}
-                isClaudeRunning={triageClaudeRunning}
-                canUseClaude={isClaudeReady(openAiStatus)}
                 onRunClaudeTriage={() => handleRunOperationsClaudeBrief("triage")}
                 onRefresh={refresh}
                 onSyncOutlook={handleSyncOutlookConnector}
-                isOutlookSyncing={outlookSyncing}
-                isDesktopRuntime={desktopRuntime}
-              />
-            )}
-            {activeView === "sprint" && (
-              <ReviewSprintView
-                state={state}
-                productivity={productivity}
-                selectedFile={selectedFile}
-                onSelectFile={setSelectedFile}
-                onProposeRename={handleProposeRename}
-                onProposeArchive={handleProposeArchive}
-              />
-            )}
-            {activeView === "launcher" && (
-              <LauncherView
-                recentLaunches={productivity.recentLaunches}
-                isDesktopRuntime={desktopRuntime}
-                onLaunch={handleLaunchTarget}
-                onOpenUrl={handleOpenUrl}
-                onWebSearch={handleWebSearch}
               />
             )}
             {activeView === "aihub" && (
@@ -1492,21 +1452,46 @@ export function App() {
               />
             )}
             {activeView === "files" && (
-              <FileExplorer files={state.recentFiles} searchResult={searchResult} selectedFile={selectedFile} onSelectFile={setSelectedFile} />
+              <div className="view-stack">
+                <div className="view-tabs" role="tablist" aria-label="Files sections">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={filesTab === "browse"}
+                    className={filesTab === "browse" ? "view-tab active" : "view-tab"}
+                    onClick={() => setFilesTab("browse")}
+                  >
+                    Browse
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={filesTab === "review"}
+                    className={filesTab === "review" ? "view-tab active" : "view-tab"}
+                    onClick={() => setFilesTab("review")}
+                  >
+                    Review Queue
+                    {state.renameReviewFiles.length + state.versionReviewFiles.length > 0 && (
+                      <span className="count-pill">{state.renameReviewFiles.length + state.versionReviewFiles.length}</span>
+                    )}
+                  </button>
+                </div>
+                {filesTab === "browse" ? (
+                  <FileExplorer files={state.recentFiles} searchResult={searchResult} selectedFile={selectedFile} onSelectFile={setSelectedFile} />
+                ) : (
+                  <ReviewQueue
+                    state={state}
+                    selectedFile={selectedFile}
+                    onSelectFile={setSelectedFile}
+                    onProposeRename={handleProposeRename}
+                    onProposeArchive={handleProposeArchive}
+                  />
+                )}
+              </div>
             )}
             {activeView === "search" && (
               <UniversalSearchResults result={universalSearchResult} allFiles={state.recentFiles} selectedFile={selectedFile} onSelectFile={setSelectedFile} />
             )}
-            {activeView === "review" && (
-              <ReviewQueue
-                state={state}
-                selectedFile={selectedFile}
-                onSelectFile={setSelectedFile}
-                onProposeRename={handleProposeRename}
-                onProposeArchive={handleProposeArchive}
-              />
-            )}
-            {activeView === "agents" && <AgentOrgChart orgChart={state.orgChart} />}
             {activeView === "email" && (
               <EmailWorkspace
                 state={state.emailAgent}
@@ -1539,38 +1524,69 @@ export function App() {
                 onSearchSummaries={handleSearchEmail}
               />
             )}
-            {activeView === "departments" && <DepartmentCards departments={state.departments} />}
-            {activeView === "ai" && <AiWorkView state={state} onSelectFile={setSelectedFile} />}
-            {activeView === "activity" && <ActivityLog entries={state.activity} />}
-            {activeView === "health" && (
-              <HealthView
-                state={state}
-                productivity={productivity}
-                graphStatus={graphStatus}
-                openAiStatus={openAiStatus}
-                runtimeInfo={runtimeInfo}
-                isDesktopRuntime={desktopRuntime}
-                isOutlookSyncing={outlookSyncing}
-                isAutoSyncEnabled={outlookAutoSync}
-                onRefresh={refresh}
-                onSyncOutlook={handleSyncOutlookConnector}
-                onConnectGraph={handleConnectGraph}
-                onNavigateSettings={() => setActiveView("settings")}
-              />
-            )}
             {activeView === "settings" && (
-              <SettingsPanel
-                watchedFolders={state.watchedFolders}
-                safetySettings={state.safetySettings}
-                onIndexFolder={handleIndexFolder}
-                onUpdateSafetySettings={handleUpdateSafetySettings}
-                openAiStatus={openAiStatus}
-                onSaveOpenAiSettings={handleSaveOpenAiSettings}
-                onClearOpenAiSettings={handleClearOpenAiSettings}
-                onProposeStandardFile={handleProposeStandardFile}
-                onExportAuditLog={handleExportAuditLog}
-                statusMessage={settingsMessage}
-              />
+              <div className="view-stack">
+                <div className="view-tabs" role="tablist" aria-label="Settings sections">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={settingsTab === "preferences"}
+                    className={settingsTab === "preferences" ? "view-tab active" : "view-tab"}
+                    onClick={() => setSettingsTab("preferences")}
+                  >
+                    Preferences
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={settingsTab === "health"}
+                    className={settingsTab === "health" ? "view-tab active" : "view-tab"}
+                    onClick={() => setSettingsTab("health")}
+                  >
+                    System Health
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={settingsTab === "activity"}
+                    className={settingsTab === "activity" ? "view-tab active" : "view-tab"}
+                    onClick={() => setSettingsTab("activity")}
+                  >
+                    Activity Log
+                  </button>
+                </div>
+                {settingsTab === "preferences" && (
+                  <SettingsPanel
+                    watchedFolders={state.watchedFolders}
+                    safetySettings={state.safetySettings}
+                    onIndexFolder={handleIndexFolder}
+                    onUpdateSafetySettings={handleUpdateSafetySettings}
+                    openAiStatus={openAiStatus}
+                    onSaveOpenAiSettings={handleSaveOpenAiSettings}
+                    onClearOpenAiSettings={handleClearOpenAiSettings}
+                    onProposeStandardFile={handleProposeStandardFile}
+                    onExportAuditLog={handleExportAuditLog}
+                    statusMessage={settingsMessage}
+                  />
+                )}
+                {settingsTab === "health" && (
+                  <HealthView
+                    state={state}
+                    productivity={productivity}
+                    graphStatus={graphStatus}
+                    openAiStatus={openAiStatus}
+                    runtimeInfo={runtimeInfo}
+                    isDesktopRuntime={desktopRuntime}
+                    isOutlookSyncing={outlookSyncing}
+                    isAutoSyncEnabled={outlookAutoSync}
+                    onRefresh={refresh}
+                    onSyncOutlook={handleSyncOutlookConnector}
+                    onConnectGraph={handleConnectGraph}
+                    onNavigateSettings={() => setSettingsTab("preferences")}
+                  />
+                )}
+                {settingsTab === "activity" && <ActivityLog entries={state.activity} />}
+              </div>
             )}
           </section>
           <PreviewPanel
